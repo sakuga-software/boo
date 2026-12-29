@@ -289,6 +289,89 @@ test('/ filters the list as the user types, enter keeps the filter, and esc clea
   assert.equal(rowsOf(), '123');
 });
 
+function startSnooze(settings: Settings = DEFAULT_SETTINGS) {
+  const { gitHub } = fakeGitHub(
+    new Map([
+      [1, snapshot()],
+      [2, snapshot()],
+      [3, snapshot()],
+    ]),
+  );
+  const saved: Settings[] = [];
+  const app = render(
+    <App
+      options={{ org: 'acme', authors: ['@me'], watch: true, dryRun: false, interactive: true }}
+      gitHub={gitHub}
+      sessions={{ readOwners: async () => new Map(), send: async () => {} }}
+      settings={settings}
+      saveSettings={async (next) => void saved.push(next)}
+    />,
+  );
+  const order = () => [...(app.lastFrame() ?? '').matchAll(/web#(\d) +feat/g)].map((match) => match[1]).join('');
+  const minutesLeft = (key: string) => {
+    const until = saved.at(-1)?.snoozed?.[key];
+    return until && Math.round((Date.parse(until) - Date.now()) / 60_000);
+  };
+  return { app, saved, order, minutesLeft };
+}
+
+test('z hides the pull request for 1 h, h shows it with its time, and z wakes it', async (t) => {
+  const { app, order, minutesLeft, saved } = startSnooze();
+  t.after(() => app.unmount());
+  await frameWith(app, '3 awaiting');
+  assert.match(app.lastFrame() ?? '', /z snooze .*a agent {2}, /, 'the bar fits in 100 columns');
+  await press(app, 'z');
+  const frame = await frameWith(app, 'Snoozed acme/web#1 until');
+  assert.equal(order(), '23');
+  assert.equal(minutesLeft('acme/web#1'), 60);
+  assert.match(frame, /2 awaiting · 1 snoozed/);
+  assert.match(frame, /h show 1 hidden/);
+  await press(app, 'h', 'k', 'k');
+  await frameWith(app, '⏾ ');
+  assert.equal(order(), '123');
+  await press(app, 'z');
+  await frameWith(app, 'acme/web#1 is not snoozed.');
+  assert.equal(saved.at(-1)?.snoozed, undefined);
+});
+
+test('ctrl+z chooses the snooze: ← → change the option, ↑ ↓ the amount, enter snoozes and esc cancels', async (t) => {
+  const { app, order, minutesLeft, saved } = startSnooze();
+  t.after(() => app.unmount());
+  const [ctrlZ, up, down, right, left] = ['\u001A', '\u001B[A', '\u001B[B', '\u001B[C', '\u001B[D'];
+  await frameWith(app, '3 awaiting');
+  await press(app, ctrlZ!);
+  await frameWith(app, 'Snooze web#1   30 min   1 h   tomorrow   Monday');
+  assert.match(app.lastFrame() ?? '', /⏎ snooze {2}esc cancel/);
+  await press(app, up!, up!, up!, down!, 'z', 'q');
+  await frameWith(app, ' 3 h ');
+  assert.equal(order(), '123');
+  await press(app, '\r');
+  await frameWith(app, 'Snoozed acme/web#1 until');
+  assert.equal(minutesLeft('acme/web#1'), 180);
+  assert.equal(order(), '23');
+  const count = saved.length;
+  await press(app, ctrlZ!, left!, up!);
+  await frameWith(app, 'Snooze web#2   35 min ');
+  app.stdin.write('\u001B');
+  await frameWith(app, 'z snooze');
+  assert.equal(saved.length, count);
+  await press(app, ctrlZ!, right!, up!);
+  await frameWith(app, ' in 2 days ');
+});
+
+test('a snoozed pull request comes back at its time', async (t) => {
+  const { app, order, saved } = startSnooze({
+    ...DEFAULT_SETTINGS,
+    snoozed: { 'acme/web#2': new Date(Date.now() + 1_500).toISOString() },
+  });
+  t.after(() => app.unmount());
+  await frameWith(app, '1 snoozed');
+  assert.equal(order(), '13');
+  await frameWith(app, 'Back from the snooze: acme/web#2.', 4_000);
+  assert.equal(order(), '123');
+  assert.equal(saved.at(-1)?.snoozed, undefined);
+});
+
 test('e unfolds the selected row with its failing checks, and e again folds it', async (t) => {
   const { gitHub } = fakeGitHub(new Map([[1, snapshot({ checks: [{ name: 'Migrations', state: 'failure' }] })]]));
   const app = start(gitHub);

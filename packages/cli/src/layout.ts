@@ -23,6 +23,8 @@ export interface Layout {
   indent: number;
   /** The action bar shows the key of each button and no label. */
   shortBar: boolean;
+  /** The main action bar shows only the key of the buttons that never change: open, expand, refresh and settings. */
+  tightBar: boolean;
 }
 
 export const SELECTION_WIDTH = 2;
@@ -55,6 +57,7 @@ export function layoutFor(columns: number, settings: Settings, interactive: bool
     gap: settings.compact ? 0 : 1,
     indent: (interactive ? SELECTION_WIDTH : 0) + ICON_WIDTH + (label ? LABEL_WIDTH : 0),
     shortBar: width < 100,
+    tightBar: width < 133,
   };
 }
 

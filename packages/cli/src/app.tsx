@@ -61,6 +61,16 @@ import { extraFields } from '@sakuga-software/boo-core/policy';
 import { assess, keyOf, MERGE_STATE_WARNINGS, OVERALL_LABELS, stallOf } from '@sakuga-software/boo-core/report';
 import type { RelayChange, RelaySource, RelayState } from '@sakuga-software/boo-core/stream';
 import { matchesFilter } from './filter.js';
+import {
+  changeAmount,
+  changeOption,
+  formatUntil,
+  newSnooze,
+  SNOOZE_OPTIONS,
+  snoozedUntil,
+  snoozeEnd,
+  type SnoozeDraft,
+} from './snooze.js';
 import { planSync, type LeftStatus } from './sync.js';
 import {
   ACTION_MARK,
@@ -263,8 +273,15 @@ function stackParent(row: Row, rows: Iterable<Row>): Row | undefined {
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 /** The row shows no data of now: its last read failed, or GitHub refused it for a rate limit. No post goes on it. */
 const unread = (row: Row) => Boolean(row.error || row.fetched?.stale);
-const isHidden = (row: Row, settings: Settings, revealed: boolean) =>
-  Boolean(row.left) && !revealed && settings[HIDING_SETTING[row.left!]];
+const isSnoozed = (row: Row, settings: Settings, now: Date) =>
+  Boolean(snoozedUntil(settings.snoozed, keyOf(row.pr), now));
+const isHidden = (row: Row, settings: Settings, revealed: boolean, now: Date) =>
+  !revealed && (isSnoozed(row, settings, now) || Boolean(row.left && settings[HIDING_SETTING[row.left]]));
+
+interface Snoozing {
+  pr: PullRequest;
+  draft: SnoozeDraft;
+}
 
 /** The text that the filter reads: the key, the title, the branch, the state and the agent of the row. */
 function filterText(row: Row): string {
@@ -273,8 +290,8 @@ function filterText(row: Row): string {
   return [keyOf(row.pr), row.pr.title, row.fetched?.branch, state, row.fetched?.agent?.id].filter(Boolean).join(' ');
 }
 
-const isShown = (row: Row, settings: Settings, revealed: boolean, filter: string) =>
-  !isHidden(row, settings, revealed) && matchesFilter(filterText(row), filter);
+const isShown = (row: Row, settings: Settings, revealed: boolean, filter: string, now: Date) =>
+  !isHidden(row, settings, revealed, now) && matchesFilter(filterText(row), filter);
 
 // A review or a check in progress changes soon. The watch reads such a row at each poll, even during a CodeRabbit quota wait.
 const inProgress = (row: Row) =>
@@ -383,6 +400,9 @@ export function App(props: AppProps) {
   const filterRef = useRef('');
   const [filterEditing, setFilterEditing] = useState(false);
   const filterEditingRef = useRef(false);
+  // The pull request whose snooze the user chooses, with the choice of now.
+  const [snoozing, setSnoozing] = useState<Snoozing>();
+  const snoozingRef = useRef<Snoozing>(undefined);
   const [mode, setMode] = useState<Mode>('main');
   const modeRef = useRef<Mode>('main');
   // The line of the settings panel under the cursor. Undefined: the panel is closed.
@@ -922,16 +942,17 @@ export function App(props: AppProps) {
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- Only `done` stops the app. `fatal` is set before `done`.
   }, [done]);
 
+  const listTime = options.watch ? now : new Date();
   const allKeys = rows?.map((row) => keyOf(row.pr)) ?? [];
   const { rows: shownRows, places } = arrange(
-    (rows ?? []).filter((row) => isShown(row, settings, revealed, filter)),
+    (rows ?? []).filter((row) => isShown(row, settings, revealed, filter, listTime)),
     settings.stacks,
     settings.sort,
     settings.pinned,
   );
   const keys = shownRows.map((row) => keyOf(row.pr));
   const selection = reselect(allKeys, keys, selected);
-  const hiddenCount = (rows ?? []).filter((row) => isHidden(row, settings, revealed)).length;
+  const hiddenCount = (rows ?? []).filter((row) => isHidden(row, settings, revealed, listTime)).length;
   const unhiddenCount = allKeys.length - hiddenCount;
 
   // Several keys can arrive in one input chunk and run with the closure of one render.
@@ -939,7 +960,8 @@ export function App(props: AppProps) {
   function live() {
     const all = [...rowsRef.current.values()];
     const everyKey = all.map((row) => keyOf(row.pr));
-    const shown = all.filter((row) => isShown(row, settingsRef.current, revealedRef.current, filterRef.current));
+    const at = new Date();
+    const shown = all.filter((row) => isShown(row, settingsRef.current, revealedRef.current, filterRef.current, at));
     const { stacks, sort, pinned } = settingsRef.current;
     const shownKeys = arrange(shown, stacks, sort, pinned).rows.map((row) => keyOf(row.pr));
     return { shownKeys, key: reselect(everyKey, shownKeys, selectedRef.current) };
@@ -970,6 +992,24 @@ export function App(props: AppProps) {
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- The check runs after each change of the rows: `store` reads refs.
   }, [rows]);
 
+  // A snooze leaves the settings at its end, or when its pull request merges or closes.
+  useEffect(() => {
+    const { snoozed, ...rest } = settingsRef.current;
+    if (!snoozed) return;
+    const at = new Date();
+    const isOver = (key: string) => {
+      const left = rowsRef.current.get(key)?.left;
+      return left === 'merged' || left === 'closed' || !snoozedUntil(snoozed, key, at);
+    };
+    const over = Object.keys(snoozed).filter(isOver);
+    if (over.length === 0) return;
+    const kept = Object.entries(snoozed).filter(([key]) => !over.includes(key));
+    store(kept.length > 0 ? { ...rest, snoozed: Object.fromEntries(kept) } : rest);
+    const back = over.filter((key) => rowsRef.current.has(key) && !rowsRef.current.get(key)!.left);
+    if (back.length > 0) setFlash({ text: `Back from the snooze: ${back.join(', ')}.`, color: 'blue' });
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- The check runs at each tick of the clock: `store` reads refs.
+  }, [rows, now]);
+
   // Hiding a row, by h or by a refresh that closes it, moves the selection. Keep the move after the rows show again.
   useEffect(() => {
     const { key } = live();
@@ -978,7 +1018,9 @@ export function App(props: AppProps) {
 
   function toggleHidden() {
     const reveal = !revealedRef.current;
-    const hideable = [...rowsRef.current.values()].filter((row) => isHidden(row, settingsRef.current, false)).length;
+    const hideable = [...rowsRef.current.values()].filter((row) =>
+      isHidden(row, settingsRef.current, false, new Date()),
+    ).length;
     revealedRef.current = reveal;
     setRevealed(reveal);
     select(live().key);
@@ -986,7 +1028,7 @@ export function App(props: AppProps) {
       reveal
         ? { text: 'Showing all the pull requests.', color: 'gray' }
         : {
-            text: `Hiding ${hideable} merged, closed or draft pull request${hideable === 1 ? '' : 's'}.`,
+            text: `Hiding ${hideable} merged, closed, draft or snoozed pull request${hideable === 1 ? '' : 's'}.`,
             color: 'gray',
           },
     );
@@ -1049,6 +1091,61 @@ export function App(props: AppProps) {
     store(next.length > 0 ? { ...rest, pinned: next } : rest);
     select(key);
     setFlash({ text: `${next.includes(key) ? 'Pinned' : 'Unpinned'} ${key}.`, color: 'gray' });
+  }
+
+  function chooseSnooze(next: Snoozing | undefined) {
+    snoozingRef.current = next;
+    setSnoozing(next);
+  }
+
+  function setSnooze(key: string, until: string | undefined) {
+    const { snoozed, ...rest } = settingsRef.current;
+    const { [key]: _old, ...others } = snoozed ?? {};
+    const next = until ? { ...others, [key]: until } : others;
+    store(Object.keys(next).length > 0 ? { ...rest, snoozed: next } : rest);
+    select(until ? live().key : key);
+    const at = new Date();
+    setFlash({
+      text: until
+        ? `Snoozed ${key} until ${formatUntil(new Date(until), at)}. Ctrl+Z chooses the time.`
+        : `${key} is not snoozed.`,
+      color: 'gray',
+    });
+  }
+
+  /** The selected pull request, if a snooze can hide it. */
+  function snoozable(): PullRequest | undefined {
+    const key = live().key;
+    const row = key && rowsRef.current.get(key);
+    if (!key || !row) return undefined;
+    if (row.left !== 'merged' && row.left !== 'closed') return row.pr;
+    setFlash({ text: `Cannot snooze ${key}: it is ${row.left}.`, color: 'yellow' });
+    return undefined;
+  }
+
+  function toggleSnooze() {
+    const pr = snoozable();
+    if (!pr) return;
+    const at = new Date();
+    const asleep = snoozedUntil(settingsRef.current.snoozed, keyOf(pr), at);
+    setSnooze(keyOf(pr), asleep ? undefined : snoozeEnd(newSnooze(), at).toISOString());
+  }
+
+  function openSnooze() {
+    const pr = snoozable();
+    if (pr) chooseSnooze({ pr, draft: newSnooze() });
+  }
+
+  function changeSnooze(change: (draft: SnoozeDraft) => SnoozeDraft) {
+    const { pr, draft } = snoozingRef.current!;
+    chooseSnooze({ pr, draft: change(draft) });
+  }
+
+  function typeSnoozeKey(char: string) {
+    const { pr, draft } = snoozingRef.current!;
+    if (char !== '\r' && char !== '\u001B') return;
+    chooseSnooze(undefined);
+    if (char === '\r') setSnooze(keyOf(pr), snoozeEnd(draft, new Date()).toISOString());
   }
 
   function toggleSetting(key: SettingKey) {
@@ -1171,6 +1268,7 @@ export function App(props: AppProps) {
   // An arrow or the mouse wheel moves the selection. In the authors line, it must not type a letter.
   function step(direction: 'k' | 'j') {
     if (confirmationRef.current) return;
+    if (snoozingRef.current) return changeSnooze((draft) => changeAmount(draft, direction === 'k' ? 1 : -1));
     if (filterEditingRef.current) return move(direction === 'k' ? -1 : 1);
     if (typing()) return;
     typeKey(direction);
@@ -1398,6 +1496,13 @@ export function App(props: AppProps) {
       openPanel(SETTINGS.findIndex((setting) => setting.key === key));
       return toggleSetting(key);
     }
+    if (snoozingRef.current) {
+      if (id === 'snooze:ok') return typeSnoozeKey('\r');
+      if (id === 'snooze:esc') return typeSnoozeKey('\u001B');
+      const option = SNOOZE_OPTIONS.findIndex((candidate) => id === `snooze:${candidate.id}`);
+      if (option >= 0) changeSnooze((draft) => ({ ...draft, option }));
+      return;
+    }
     if (panelRef.current !== undefined) return;
     if (id === 'h') return toggleHidden();
     if (id === '/' && modeRef.current === 'main') return changeFilter(filterRef.current, true);
@@ -1405,6 +1510,8 @@ export function App(props: AppProps) {
     if (id === 'r' && modeRef.current === 'main') return refreshAll();
     if (id === 's' && modeRef.current === 'main') return cycleSort();
     if (id === 'p' && modeRef.current === 'main') return togglePin();
+    if (id === 'z' && modeRef.current === 'main') return toggleSnooze();
+    if (id === 'ctrl+z' && modeRef.current === 'main') return openSnooze();
     if (id === ',') return openPanel(0);
     if (id === 'bots' || (id === 'b' && modeRef.current === 'main')) return switchMode('bots');
     if (id === 'agent' || (id === 'a' && modeRef.current === 'main')) return switchMode('agent');
@@ -1445,6 +1552,7 @@ export function App(props: AppProps) {
       else if (char === 'n' || char === '\u001B') answer(false);
       return;
     }
+    if (snoozingRef.current) return typeSnoozeKey(char);
     if (panelRef.current !== undefined) return typePanelKey(char);
     if (filterEditingRef.current) return typeFilterKey(char);
     if (char === 'k') move(-1);
@@ -1468,8 +1576,11 @@ export function App(props: AppProps) {
         if (key.backspace || key.delete) return typeKey(BACKSPACE);
         if (key.ctrl || key.meta || key.tab) return;
       }
+      if (snoozingRef.current && (key.leftArrow || key.rightArrow))
+        return changeSnooze((draft) => changeOption(draft, key.rightArrow ? 1 : -1));
+      if (key.ctrl && input === 'z') return press('ctrl+z');
       // → shows the details of the selected row. ← hides them, or goes back one level in a menu.
-      const free = !confirmationRef.current && panelRef.current === undefined;
+      const free = !confirmationRef.current && !snoozingRef.current && panelRef.current === undefined;
       if (key.rightArrow) return free ? unfold(undefined, true) : undefined;
       if (key.leftArrow) {
         if (!free) return undefined;
@@ -1508,7 +1619,7 @@ export function App(props: AppProps) {
 
   // A click selects a row. A click on the selected row shows or hides its details.
   function click(key: string) {
-    if (confirmationRef.current || panelRef.current !== undefined) return;
+    if (confirmationRef.current || snoozingRef.current || panelRef.current !== undefined) return;
     if (key === live().key) unfold(key);
     else select(key);
   }
@@ -1594,6 +1705,11 @@ export function App(props: AppProps) {
   const selectedRow = selection ? rowsRef.current.get(selection) : undefined;
   scrollStart.current = range.start;
 
+  const snoozeOf = (row: Row) => {
+    const until = snoozedUntil(settings.snoozed, keyOf(row.pr), listTime);
+    return until && formatUntil(until, listTime);
+  };
+
   const registerRow = (key: string) => (node: DOMElement | null) => {
     if (node) rowNodes.current.set(key, node);
     else rowNodes.current.delete(key);
@@ -1664,6 +1780,7 @@ export function App(props: AppProps) {
               expanded={expanded(row)}
               selected={options.interactive && keyOf(row.pr) === selection}
               pinned={settings.pinned?.includes(keyOf(row.pr)) ?? false}
+              snooze={snoozeOf(row)}
             />
           ))}
           {options.interactive && (
@@ -1680,7 +1797,8 @@ export function App(props: AppProps) {
       {options.interactive && <Box flexGrow={1} />}
       {rows && rows.length > 0 && (
         <Footer
-          rows={rows}
+          rows={rows.filter((row) => !isSnoozed(row, settings, listTime))}
+          snoozed={rows.filter((row) => isSnoozed(row, settings, listTime)).length}
           triggered={triggered}
           done={done}
           listError={listError}
@@ -1699,10 +1817,19 @@ export function App(props: AppProps) {
           filter={{ text: filter, editing: filterEditing, shown: keys.length, total: unhiddenCount }}
           sort={settings.sort ?? 'updated'}
           pinnedSelection={Boolean(selection && settings.pinned?.includes(selection))}
+          snoozedSelection={Boolean(selectedRow && isSnoozed(selectedRow, settings, listTime))}
+          snoozing={
+            snoozing && {
+              name: `${shortName(snoozing.pr, options)}#${snoozing.pr.number}`,
+              draft: snoozing.draft,
+              until: formatUntil(snoozeEnd(snoozing.draft, clock), clock),
+            }
+          }
           mode={mode}
           panelOpen={panel !== undefined}
           editing={editingHint(authorsDraft, botDraft)}
           short={layout.shortBar}
+          tight={layout.tightBar}
           shortBots={layout.shortBar || columns - 2 < botBarWidth(bots)}
           bots={bots}
           reviewers={selectedRow?.summary?.reviewers}
@@ -2396,6 +2523,8 @@ interface RowViewProps {
   selected: boolean;
   /** The row is in the pinned list of the settings. */
   pinned: boolean;
+  /** The time that the snooze of the row ends. */
+  snooze: string | undefined;
 }
 
 function lastReviewText(summary: Summary, now: Date): string {
@@ -2442,6 +2571,7 @@ function RowView({
   expanded,
   selected,
   pinned,
+  snooze,
 }: RowViewProps) {
   const name = shortName(row.pr, options);
   const before = options.interactive ? SELECTION_WIDTH : 0;
@@ -2499,6 +2629,11 @@ function RowView({
             <AgentBadge agent={agent} named={layout.agentName} />
           </Box>
         )}
+        {snooze && (
+          <Box flexShrink={0} marginLeft={2}>
+            <Text color="blue">⏾ {snooze}</Text>
+          </Box>
+        )}
         {stalled && (
           <Box flexShrink={0} marginLeft={2}>
             <Text color="yellow">zZ{layout.agentName && ' stalled'}</Text>
@@ -2550,6 +2685,8 @@ function RowView({
 
 interface FooterProps {
   rows: Row[];
+  /** The count of the snoozed rows, which are not in `rows`. */
+  snoozed: number;
   triggered: number;
   done: boolean;
   listError?: string;
@@ -2572,7 +2709,7 @@ const FOOTER_LABELS: [Overall, string][] = [
   ['awaiting review', 'awaiting'],
 ];
 
-function Footer({ rows, triggered, done, listError, options, short }: FooterProps) {
+function Footer({ rows, snoozed, triggered, done, listError, options, short }: FooterProps) {
   const active = rows.filter((row) => !row.left);
   // A row whose last read failed keeps the summary of an older read. Its row shows the error, not that summary.
   const read = active.filter((row) => !row.error);
@@ -2591,6 +2728,7 @@ function Footer({ rows, triggered, done, listError, options, short }: FooterProp
     [countLeft('merged'), 'merged', 'magenta'],
     [countLeft('closed'), 'closed', 'red'],
     [countLeft('draft'), 'draft', 'gray'],
+    [snoozed, 'snoozed', 'blue'],
   ];
   const shown = parts.filter(([amount]) => amount > 0);
 
@@ -2643,6 +2781,12 @@ interface ControlsProps {
   sort: SortKey;
   /** The selected pull request is pinned. */
   pinnedSelection: boolean;
+  /** The selected pull request is snoozed. */
+  snoozedSelection: boolean;
+  /** The pull request whose snooze the user chooses, with the choice and its end. */
+  snoozing: { name: string; draft: SnoozeDraft; until: string } | undefined;
+  /** Show only the key of the buttons that never change. */
+  tight: boolean;
   mode: Mode;
   panelOpen: boolean;
   /** The hint of the line that the user types in the settings panel. Undefined: the user types nothing. */
@@ -2704,6 +2848,8 @@ function ActionBar({
   filter,
   sort,
   pinnedSelection,
+  snoozedSelection,
+  tight,
   mode,
   short: shortMain,
   shortBots,
@@ -2765,12 +2911,12 @@ function ActionBar({
   }
   return (
     <Box height={1} overflow="hidden">
-      <Button id="o" hotkey="⏎" label="open" short={short} register={registerButton} />
-      <Button id="unfold" hotkey="e" label="expand" short={short} register={registerButton} />
+      <Button id="o" hotkey="⏎" label="open" short={tight} register={registerButton} />
+      <Button id="unfold" hotkey="e" label="expand" short={tight} register={registerButton} />
       {actionsOf('main')
         .filter((action) => action.merge)
         .map((action) => button(action, disabledCommands))}
-      <Button id="r" hotkey="r" label="refresh" short={short} register={registerButton} />
+      <Button id="r" hotkey="r" label="refresh" short={tight} register={registerButton} />
       <Button id="h" hotkey="h" label={hiddenLabel(revealed, hiddenCount)} short={short} register={registerButton} />
       <Button
         id="/"
@@ -2781,6 +2927,7 @@ function ActionBar({
       />
       <Button id="s" hotkey="s" label={`sort: ${SORT_LABELS[sort]}`} short={short} register={registerButton} />
       <Button id="p" hotkey="p" label={pinnedSelection ? 'unpin' : 'pin'} short={short} register={registerButton} />
+      <Button id="z" hotkey="z" label={snoozedSelection ? 'wake' : 'snooze'} short={short} register={registerButton} />
       <Button id="bots" hotkey="b" label="bots" short={short} register={registerButton} />
       <Button
         id="agent"
@@ -2790,7 +2937,7 @@ function ActionBar({
         short={short}
         register={registerButton}
       />
-      <Button id="," hotkey="," label="settings" short={short} register={registerButton} />
+      <Button id="," hotkey="," label="settings" short={tight} register={registerButton} />
       <Text dimColor wrap="truncate-end">
         ↑↓ ←→ q
       </Text>
@@ -2843,9 +2990,15 @@ function Controls(props: ControlsProps) {
       ) : (
         <>
           <BarLine {...props} />
-          <Text color={flash?.color} wrap="truncate-end">
-            {flash?.text ?? ' '}
-          </Text>
+          {props.snoozing ? (
+            <Text dimColor wrap="truncate-end">
+              ← → change the option · ↑ more · ↓ less
+            </Text>
+          ) : (
+            <Text color={flash?.color} wrap="truncate-end">
+              {flash?.text ?? ' '}
+            </Text>
+          )}
         </>
       )}
     </Box>
@@ -2860,8 +3013,39 @@ function BarLine(props: ControlsProps) {
         {props.editing ?? '↑↓ choose · space or ⏎ change · a automatic retry · d delete a bot · , or esc close'}
       </Text>
     );
+  if (props.snoozing) return <SnoozeLine snoozing={props.snoozing} register={props.registerButton} />;
   if (props.filter.editing) return <FilterLine filter={props.filter} />;
   return <ActionBar {...props} />;
+}
+
+/** The line with the options of a snooze and the time that the current one gives. */
+function SnoozeLine({
+  snoozing,
+  register,
+}: {
+  snoozing: NonNullable<ControlsProps['snoozing']>;
+  register: ControlsProps['registerButton'];
+}) {
+  const { name, draft, until } = snoozing;
+  return (
+    <Box height={1} overflow="hidden">
+      <Box flexShrink={1} marginRight={2}>
+        <Text wrap="truncate-end">Snooze {name}</Text>
+      </Box>
+      {SNOOZE_OPTIONS.map(({ id, label }, index) => (
+        <Box key={id} ref={register(`snooze:${id}`)} flexShrink={0} marginRight={1}>
+          <Text inverse={index === draft.option} dimColor={index !== draft.option}>
+            {` ${label(draft.amounts[index]!)} `}
+          </Text>
+        </Box>
+      ))}
+      <Box flexShrink={0} marginX={1}>
+        <Text color="blue">⏾ {until}</Text>
+      </Box>
+      <Button id="snooze:ok" hotkey="⏎" label="snooze" register={register} />
+      <Button id="snooze:esc" hotkey="esc" label="cancel" register={register} />
+    </Box>
+  );
 }
 
 /** The line that the user types the filter in, with the count of the rows that it keeps. */
