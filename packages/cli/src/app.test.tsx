@@ -147,7 +147,7 @@ test('a row counts its checks that fail, run and wait on its total, and the foot
   const app = start(gitHub);
   t.after(() => app.unmount());
   const frame = await frameWith(app, 'ready to merge');
-  assert.match(frame, /web#1.*✖ 1 ◌ 1 ⧗ 2 \/ 5/);
+  assert.match(frame, /web#1.*✖ 1 ◌ 1 ⧗ 2 ✔ 1 \/ 5/);
   assert.match(frame, /web#2.*⧗ 1 \/ 1/);
   assert.match(frame, /1 ready · 1 failing · 1 awaiting +CI ◌ 1 running · ⧗ 3 waiting · ✖ 1 failing \/ 7$/m);
 });

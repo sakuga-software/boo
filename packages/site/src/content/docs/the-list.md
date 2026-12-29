@@ -70,7 +70,7 @@ each one comes after the pull request that it merges into:
 ```
 ✔  ready to merge     web#921  feat(a)                       stack of 3  ✔ 10/10 checks
 ├─ ⟳  reviewing          web#924  feat(b)                 on #921 · 2/3  ✔ 6/6 checks
-└─ ◷  quota              web#930  feat(c)                 on #924 · 3/3  ◌ 2/8 running
+└─ ◷  quota              web#930  feat(c)                 on #924 · 3/3  ◌ 2 ✔ 6 / 8
 ```
 
 - The bottom pull request shows the size of the stack. Each other one shows the pull request
