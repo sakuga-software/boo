@@ -163,7 +163,7 @@ const HIDING_SETTING: Record<LeftStatus, SettingKey> = {
 /** The height of the header: the crown and the three lines of the head. */
 export const HEADER_LINES = 4;
 // Lines outside the list in interactive mode: the header, the margin, the scroll hints and the footer.
-const CHROME_LINES = HEADER_LINES + 8;
+const CHROME_LINES = HEADER_LINES + 9;
 
 const alone = (key: string): Placement => ({ key, depth: 0, lead: '', trail: ' '.repeat(ICON_WIDTH), size: 1 });
 
@@ -2019,7 +2019,8 @@ function checkLines(checks: Summary['checks'], base: string | undefined): ReactN
   if (checks.passed > 0) parts.push([`✔ ${checks.passed} passed`, 'green']);
   if (checks.failed.length > 0) parts.push([`✖ ${checks.failed.length} failing`, 'red']);
   if (checks.reviewerErrors.length > 0) parts.push([`⚠ ${checks.reviewerErrors.length} reviewer error`, 'yellow']);
-  if (checks.pending > 0) parts.push([`◌ ${checks.pending} running`, 'yellow']);
+  if (checks.pending > checks.waiting) parts.push([`◌ ${checks.pending - checks.waiting} running`, 'yellow']);
+  if (checks.waiting > 0) parts.push([`⧗ ${checks.waiting} waiting`, 'cyan']);
   if (checks.skipped > 0) parts.push([`⊘ ${checks.skipped} skipped`, 'gray']);
   if (checks.quota > 0) parts.push([`◷ ${checks.quota} quota only`, 'gray']);
   if (parts.length === 0 && checks.cancelled.length === 0 && checks.reviewerErrors.length === 0)
@@ -2117,29 +2118,41 @@ function sessionWarning(session: LocalSession): string | undefined {
   return undefined;
 }
 
+/** The checks that end with a result: the checks that skip, that report a quota or that a newer run cancels do not count. */
+const countedChecks = (checks: Summary['checks']) =>
+  checks.passed + checks.failed.length + checks.reviewerErrors.length + checks.pending;
+
+/** The counts that are not done, in the order of urgency: failing, reviewer error, running, waiting. */
+function unfinishedParts(checks: Summary['checks']): { mark: string; amount: number; word: string; color: string }[] {
+  return [
+    { mark: '✖', amount: checks.failed.length, word: 'failing', color: 'red' },
+    { mark: '⚠', amount: checks.reviewerErrors.length, word: 'reviewer error', color: 'yellow' },
+    { mark: '◌', amount: checks.pending - checks.waiting, word: 'running', color: 'yellow' },
+    { mark: '⧗', amount: checks.waiting, word: 'waiting', color: 'cyan' },
+  ];
+}
+
 function ChecksBadge({ summary, short }: { summary: Summary; short: boolean }) {
   const { checks } = summary;
-  const counted = checks.passed + checks.failed.length + checks.reviewerErrors.length + checks.pending;
+  const counted = countedChecks(checks);
   const word = (text: string) => (short ? '' : ` ${text}`);
-  if (checks.failed.length > 0)
+  const unfinished = unfinishedParts(checks).filter(({ amount }) => amount > 0);
+  if (unfinished.length > 0)
     return (
-      <Text color="red">
-        ✖ {checks.failed.length}/{counted}
-        {word('failing')}
-      </Text>
-    );
-  if (checks.reviewerErrors.length > 0)
-    return (
-      <Text color="yellow">
-        ⚠ {checks.reviewerErrors.length}/{counted}
-        {word('reviewer error')}
-      </Text>
-    );
-  if (checks.pending > 0)
-    return (
-      <Text color="yellow">
-        ◌ {checks.pending}/{counted}
-        {word('running')}
+      <Text>
+        {unfinished.map(({ mark, amount, word: text, color }, index) => (
+          <Text key={text} color={color}>
+            {index > 0 && (short ? ' ' : '  ')}
+            {mark}
+            {short ? '' : ' '}
+            {amount}
+            {word(text)}
+          </Text>
+        ))}
+        <Text dimColor>
+          {short ? '/' : ' / '}
+          {counted}
+        </Text>
       </Text>
     );
   if (counted === 0) {
@@ -2163,6 +2176,47 @@ function ChecksBadge({ summary, short }: { summary: Summary; short: boolean }) {
     <Text color="green">
       ✔ {checks.passed}/{counted}
       {word('checks')}
+    </Text>
+  );
+}
+
+/** The checks of all the listed pull requests: the ones that run, wait and fail, on the total. */
+function CiTotals({ rows }: { rows: Row[] }) {
+  const sum = (pick: (checks: Summary['checks']) => number) =>
+    rows.reduce((total, row) => total + (row.summary ? pick(row.summary.checks) : 0), 0);
+  const parts = [
+    { mark: '◌', amount: sum((checks) => checks.pending - checks.waiting), word: 'running', color: 'yellow' },
+    { mark: '⧗', amount: sum((checks) => checks.waiting), word: 'waiting', color: 'cyan' },
+    { mark: '✖', amount: sum((checks) => checks.failed.length), word: 'failing', color: 'red' },
+  ];
+  const reviewerErrors = sum((checks) => checks.reviewerErrors.length);
+  const passed = sum((checks) => checks.passed);
+  const total = sum(countedChecks);
+  return (
+    <Text wrap="truncate-end">
+      <Text dimColor>CI jobs </Text>
+      {parts.map(({ mark, amount, word, color }, index) => (
+        <Text key={word}>
+          <Text dimColor>{index > 0 ? ' · ' : ' '}</Text>
+          <Text color={color} dimColor={amount === 0} bold={amount > 0}>
+            {mark} {amount}
+          </Text>{' '}
+          <Text dimColor={amount === 0}>{word}</Text>
+        </Text>
+      ))}
+      {reviewerErrors > 0 && (
+        <Text>
+          <Text dimColor> · </Text>
+          <Text color="yellow" bold>
+            ⚠ {reviewerErrors}
+          </Text>{' '}
+          reviewer error
+        </Text>
+      )}
+      <Text dimColor>
+        {' '}
+        · ✔ {passed} passed · {total} total
+      </Text>
     </Text>
   );
 }
@@ -2384,6 +2438,7 @@ function Footer({ rows, triggered, done, listError, options }: FooterProps) {
 
   return (
     <Box flexDirection="column">
+      <CiTotals rows={read} />
       <Text wrap="truncate-end">
         {shown.length === 0
           ? 'Nothing to show.'

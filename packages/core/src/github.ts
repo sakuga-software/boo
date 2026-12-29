@@ -334,14 +334,22 @@ function checkState(node: ContextNode): CheckState {
   return node.conclusion === 'SKIPPED' ? 'skipped' : 'failure';
 }
 
+const STARTED = new Set(['IN_PROGRESS', 'COMPLETED']);
+
 function toCheck(node: ContextNode): Check {
   if (node.__typename === 'StatusContext') {
-    return { name: node.context, state: checkState(node), ...(node.description && { description: node.description }) };
+    return {
+      name: node.context,
+      state: checkState(node),
+      ...(node.description && { description: node.description }),
+      ...(node.state === 'EXPECTED' && { queued: true }),
+    };
   }
   const run = node.checkSuite?.workflowRun;
   return {
     name: node.name,
     state: checkState(node),
+    ...(!STARTED.has(node.status) && { queued: true }),
     ...(run && { workflow: run.workflow.name, run: run.databaseId }),
     ...(node.conclusion === 'CANCELLED' && { cancelled: true }),
     ...(node.databaseId !== undefined && { id: node.databaseId }),
