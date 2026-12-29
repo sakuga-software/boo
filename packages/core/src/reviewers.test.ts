@@ -254,12 +254,25 @@ test('a red check of a refused reviewer and a status that names a quota are quot
     passed: 1,
     skipped: 0,
     pending: 0,
+    waiting: 0,
     failed: ['lint'],
     reviewerErrors: [],
     failedOnBase: [],
     cancelled: [],
     quota: 2,
   });
+});
+
+test('a pending check that did not start counts as waiting, and a queued workflow run too', () => {
+  const checks: Check[] = [
+    { name: 'lint', state: 'pending' },
+    { name: 'build', state: 'pending', queued: true },
+    { name: 'CI', state: 'pending', workflow: 'CI', run: 7, wholeRun: true },
+    { name: 'test', state: 'failure' },
+    { name: 'types', state: 'success' },
+  ];
+  const summary = summarizeChecks(checks, []);
+  assert.deepEqual([summary.pending, summary.waiting, summary.failed.length, summary.passed], [3, 2, 1, 1]);
 });
 
 const ciCheck = (name: string, run: number, state: Check['state'], cancelled = false): Check => ({
@@ -543,6 +556,8 @@ test('the snapshot restores the bot suffix and marks the thread replies', () => 
               contexts: {
                 nodes: [
                   { __typename: 'CheckRun', name: 'lint', status: 'IN_PROGRESS', conclusion: null },
+                  { __typename: 'CheckRun', name: 'build', status: 'QUEUED', conclusion: null },
+                  { __typename: 'StatusContext', context: 'deploy', state: 'EXPECTED', description: null },
                   { __typename: 'CheckRun', name: 'test', status: 'COMPLETED', conclusion: 'TIMED_OUT' },
                   {
                     __typename: 'CheckRun',
@@ -606,6 +621,8 @@ test('the snapshot restores the bot suffix and marks the thread replies', () => 
   );
   assert.deepEqual(snapshot.checks, [
     { name: 'lint', state: 'pending' },
+    { name: 'build', state: 'pending', queued: true },
+    { name: 'deploy', state: 'pending', queued: true },
     { name: 'test', state: 'failure' },
     { name: 'e2e', state: 'failure', workflow: 'CI', run: 41, cancelled: true },
     { name: 'CodeRabbit', state: 'success', description: 'Review rate limited' },

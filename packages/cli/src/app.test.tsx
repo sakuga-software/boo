@@ -124,6 +124,33 @@ test('each pull request takes one row with its state, and the footer counts the 
   assert.match(frame, /1 ready to merge · 1 checks failing/);
 });
 
+test('a row counts its checks that fail, run and wait on its total, and the footer adds up all the rows', async (t) => {
+  const { gitHub } = fakeGitHub(
+    new Map([
+      [
+        1,
+        snapshot({
+          checks: [
+            { name: 'test', state: 'failure' },
+            { name: 'lint', state: 'pending' },
+            { name: 'build', state: 'pending', queued: true },
+            { name: 'e2e', state: 'pending', queued: true },
+            { name: 'types', state: 'success' },
+          ],
+        }),
+      ],
+      [2, snapshot({ checks: [{ name: 'CI', state: 'pending', workflow: 'CI', run: 3, wholeRun: true }] })],
+      [3, approved()],
+    ]),
+  );
+  const app = start(gitHub);
+  t.after(() => app.unmount());
+  const frame = await frameWith(app, 'ready to merge');
+  assert.match(frame, /web#1.*✖ 1 ◌ 1 ⧗ 2 \/ 5/);
+  assert.match(frame, /web#2.*⧗ 1 \/ 1/);
+  assert.match(frame, /CI jobs  ◌ 1 running · ⧗ 3 waiting · ✖ 1 failing · ✔ 2 passed · 7 total/);
+});
+
 test('e unfolds the selected row with its failing checks, and e again folds it', async (t) => {
   const { gitHub } = fakeGitHub(new Map([[1, snapshot({ checks: [{ name: 'Migrations', state: 'failure' }] })]]));
   const app = start(gitHub);

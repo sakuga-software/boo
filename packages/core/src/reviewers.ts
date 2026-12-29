@@ -31,6 +31,8 @@ export interface Check {
   cancelled?: boolean;
   /** The check stands for a whole workflow run that does not run its jobs yet: queued, or waiting. */
   wholeRun?: boolean;
+  /** The pending check did not start: it waits for a runner, an approval or another job. */
+  queued?: boolean;
   /** The ID of the check run. For GitHub Actions, it is also the ID of the job. */
   id?: number;
   /** The first error line of the log of a failed reviewer check, if the tool read it. */
@@ -306,7 +308,10 @@ export interface ChecksSummary {
   total: number;
   passed: number;
   skipped: number;
+  /** The checks that did not end: the ones that run and the ones in `waiting`. */
   pending: number;
+  /** The pending checks that did not start. */
+  waiting: number;
   /** The checks that fail, also the ones in `failedOnBase`. A reviewer check is in `reviewerErrors`, not here. */
   failed: string[];
   /** The reviewer checks that fail: the review bot failed, not the change. */
@@ -356,6 +361,7 @@ export function summarizeChecks(
     passed: 0,
     skipped: 0,
     pending: 0,
+    waiting: 0,
     failed: [],
     reviewerErrors: [],
     failedOnBase: [],
@@ -369,8 +375,10 @@ export function summarizeChecks(
     if (quota) summary.quota++;
     else if (check.state === 'success') summary.passed++;
     else if (check.state === 'skipped') summary.skipped++;
-    else if (check.state === 'pending') summary.pending++;
-    else if (replacedByNewerRun(check, checks)) summary.cancelled.push(check.name);
+    else if (check.state === 'pending') {
+      summary.pending++;
+      if (check.queued || check.wholeRun) summary.waiting++;
+    } else if (replacedByNewerRun(check, checks)) summary.cancelled.push(check.name);
     else if (ofReviewer(check.name))
       summary.reviewerErrors.push({ check: check.name, ...(check.error && { error: check.error }) });
     else {
