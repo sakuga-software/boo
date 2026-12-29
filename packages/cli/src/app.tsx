@@ -1849,6 +1849,7 @@ export function App(props: AppProps) {
           listError={listError}
           options={options}
           short={layout.shortChecks}
+          showPassed={!layout.tightBar}
         />
       )}
       {options.interactive && (
@@ -2471,10 +2472,12 @@ function ChecksBadge({ summary, short }: { summary: Summary; short: boolean }) {
   const counted = countedChecks(checks);
   const word = (text: string) => (short ? '' : ` ${text}`);
   const unfinished = unfinishedParts(checks).filter(({ amount }) => amount > 0);
-  if (unfinished.length > 0)
+  if (unfinished.length > 0) {
+    const passed = { mark: '✔', amount: checks.passed, word: 'passed', color: 'green' };
+    const parts = checks.passed > 0 ? [...unfinished, passed] : unfinished;
     return (
       <Text>
-        {unfinished.map(({ mark, amount, word, color }, index) => (
+        {parts.map(({ mark, amount, word, color }, index) => (
           <Text key={word} color={color}>
             {index > 0 && ' '}
             {mark} {amount}
@@ -2483,6 +2486,7 @@ function ChecksBadge({ summary, short }: { summary: Summary; short: boolean }) {
         <Text dimColor> / {counted}</Text>
       </Text>
     );
+  }
   if (counted === 0) {
     if (checks.skipped > 0)
       return (
@@ -2508,14 +2512,15 @@ function ChecksBadge({ summary, short }: { summary: Summary; short: boolean }) {
   );
 }
 
-/** The checks of all the listed pull requests: the ones that run, wait and fail, on the total. */
-function CiTotals({ rows, short }: { rows: Row[]; short: boolean }) {
+/** The checks of all the listed pull requests: the ones that run, wait, fail and pass, on the total. */
+function CiTotals({ rows, short, passed }: { rows: Row[]; short: boolean; passed: boolean }) {
   const sum = (pick: (checks: Summary['checks']) => number) =>
     rows.reduce((total, row) => total + (row.summary ? pick(row.summary.checks) : 0), 0);
   const parts = [
     { mark: '◌', amount: sum((checks) => checks.pending - checks.waiting), word: 'running', color: 'yellow' },
     { mark: '⧗', amount: sum((checks) => checks.waiting), word: 'waiting', color: 'cyan' },
     { mark: '✖', amount: sum((checks) => checks.failed.length), word: 'failing', color: 'red' },
+    ...(passed ? [{ mark: '✔', amount: sum((checks) => checks.passed), word: 'passed', color: 'green' }] : []),
   ];
   const reviewerErrors = sum((checks) => checks.reviewerErrors.length);
   const total = sum(countedChecks);
@@ -2739,6 +2744,8 @@ interface FooterProps {
   options: Options;
   /** The CI totals show the marks without their words. */
   short: boolean;
+  /** The CI totals have room for the passed jobs. */
+  showPassed: boolean;
 }
 
 /** The states that the footer counts, in this order, with a short label. */
@@ -2755,7 +2762,7 @@ const FOOTER_LABELS: [Overall, string][] = [
   ['awaiting review', 'awaiting'],
 ];
 
-function Footer({ rows, snoozed, triggered, done, listError, options, short }: FooterProps) {
+function Footer({ rows, snoozed, triggered, done, listError, options, short, showPassed }: FooterProps) {
   const active = rows.filter((row) => !row.left);
   // A row whose last read failed keeps the summary of an older read. Its row shows the error, not that summary.
   const read = active.filter((row) => !row.error);
@@ -2797,7 +2804,7 @@ function Footer({ rows, snoozed, triggered, done, listError, options, short }: F
           </Text>
         </Box>
         <Box flexGrow={1} justifyContent="flex-end" overflow="hidden">
-          <CiTotals rows={read} short={short} />
+          <CiTotals rows={read} short={short} passed={showPassed} />
         </Box>
       </Box>
       {listError && (

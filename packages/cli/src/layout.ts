@@ -23,7 +23,10 @@ export interface Layout {
   indent: number;
   /** The action bar shows the key of each button and no label. */
   shortBar: boolean;
-  /** The main action bar shows only the key of the buttons that never change: open, expand, refresh and settings. */
+  /**
+   * The main action bar shows only the key of the buttons that never change: open, expand, refresh and settings.
+   * The CI totals of the footer leave out the passed jobs.
+   */
   tightBar: boolean;
 }
 

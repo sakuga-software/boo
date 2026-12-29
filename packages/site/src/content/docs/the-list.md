@@ -31,7 +31,10 @@ The line of a pull request shows:
   `changes requested`, `checks failing`, `ready to merge`, `approved`, `reviewing`, `reviewed`,
   `quota`, `awaiting review`. A pull request that leaves the list shows `merged`, `closed` or
   `draft`. These three are hidden by default: `h` shows them.
-- **The checks** of the last commit: passed, running or failing.
+- **The checks** of the last commit. `✔ 10/10 checks` means that all of them passed. Else the line
+  counts each state, then the total after the slash: `✖ 1 ◌ 2 ⧗ 3 ✔ 6 / 12` is 1 failing, 2 running,
+  3 waiting for a start and 6 passed, out of 12. `⚠` counts the failures of a review bot. The total
+  leaves out the skipped checks.
 - **The place in the stack**, for a pull request that merges into another listed pull request.
 - **The agent**: `✻` in the orange of Claude Code, with the name of its local session and of its
   sub-agent, `cloud` or `Claude`; `◇` and the name of another agent. A spinner replaces `✻` while
@@ -54,11 +57,14 @@ between two sections:
   the last commit; `⟳` reviewing, with `2/3` if the bot shows its progress; `◷` out of quota, with
   the return time if the notice gives one; `↻` CodeRabbit to retry; `○` requested; `◌` reviewed an
   older commit only, with the verdict that still stands; `⊘` skipped; `‖` paused.
-- **checks**: the counts of the checks that passed, fail and run. Then one line for each failing
+- **checks**: the counts of the checks that passed, fail, run and wait. Then one line for each failing
   check, with its cause (`fails here only`, or `fails on main too`), and one line for each check that
   a newer run replaces (`cancelled by a newer run`).
 - **notes**: why the pull request is stalled, the protection rule that blocks the merge, the state
   of the pull request under it in a stack, the planned retries and the CodeRabbit quota.
+
+The line at the bottom of the window counts the pull requests by state, then the checks of all of
+them with the same marks. From 133 columns, it also counts the passed ones.
 
 ## Stacks
 
@@ -70,7 +76,7 @@ each one comes after the pull request that it merges into:
 ```
 ✔  ready to merge     web#921  feat(a)                       stack of 3  ✔ 10/10 checks
 ├─ ⟳  reviewing          web#924  feat(b)                 on #921 · 2/3  ✔ 6/6 checks
-└─ ◷  quota              web#930  feat(c)                 on #924 · 3/3  ◌ 2/8 running
+└─ ◷  quota              web#930  feat(c)                 on #924 · 3/3  ◌ 2 ✔ 6 / 8
 ```
 
 - The bottom pull request shows the size of the stack. Each other one shows the pull request
