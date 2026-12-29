@@ -90,6 +90,8 @@ export type Settings = Record<SettingKey, boolean> & {
   sort?: SortKey;
   /** The pull requests at the top of the list, as "owner/repo#number". */
   pinned?: string[];
+  /** The pull requests that the list hides until an ISO time, by "owner/repo#number". */
+  snoozed?: Record<string, string>;
 };
 
 /** True if the user gets a push notification when a pull request enters `state`. */
@@ -192,6 +194,14 @@ export function resolveRepos(repos: string[], org: string): string[] {
   ];
 }
 
+function parseSnoozed(value: unknown): Record<string, string> | undefined {
+  if (!isRecord(value)) return undefined;
+  const entries = Object.entries(value).filter(
+    (entry): entry is [string, string] => typeof entry[1] === 'string' && !Number.isNaN(Date.parse(entry[1])),
+  );
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+}
+
 /** Reads the settings from any JSON value. A missing or invalid value keeps its default. */
 export function parseSettings(value: unknown): Settings {
   const settings: Settings = {
@@ -228,6 +238,8 @@ export function parseSettings(value: unknown): Settings {
   if ((value as Record<string, unknown>).drafts === 'show') settings.drafts = 'show';
   const pinned = parseAuthors((value as Record<string, unknown>).pinned);
   if (pinned) settings.pinned = pinned;
+  const snoozed = parseSnoozed((value as Record<string, unknown>).snoozed);
+  if (snoozed) settings.snoozed = snoozed;
   const sort = (value as Record<string, unknown>).sort;
   if (SORT_KEYS.some((key) => key === sort) && sort !== 'updated') settings.sort = sort as SortKey;
   const push = (value as Record<string, unknown>).push;

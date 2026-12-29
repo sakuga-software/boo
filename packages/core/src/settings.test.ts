@@ -30,3 +30,15 @@ test('the pinned list keeps its keys, and an empty or invalid list gives none', 
   assert.equal(parseSettings({ pinned: [] }).pinned, undefined);
   assert.equal(parseSettings({ pinned: 'acme/web#2' }).pinned, undefined);
 });
+
+test('the snoozed list keeps the keys with a valid time', () => {
+  const until = '2027-01-04T08:00:00.000Z';
+  assert.deepEqual(
+    parseSettings({ snoozed: { 'acme/web#2': until, 'acme/web#3': 'later', 'acme/web#4': 5 } }).snoozed,
+    {
+      'acme/web#2': until,
+    },
+  );
+  assert.equal(parseSettings({ snoozed: {} }).snoozed, undefined);
+  assert.equal(parseSettings({ snoozed: until }).snoozed, undefined);
+});

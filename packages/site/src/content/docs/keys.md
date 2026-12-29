@@ -7,33 +7,34 @@ With `--watch` in a terminal, the tool opens in full screen and takes keys and m
 counts and the action bar stay at the bottom of the window. Piped or scheduled runs stay as they are.
 
 The action bar has three levels. The main set shows open, merge, refresh, the hidden pull requests,
-the order of the list, the pin, the commands for the agent and the settings. `b` or `Space` shows the list of the review bots. `a`
+the order of the list, the pin, the snooze, the commands for the agent and the settings. `b` or `Space` shows the list of the review bots. `a`
 shows the commands for the agent. The key of a bot opens the menu of that bot, with its commands.
 `←` or `Space` goes back one level, and `Esc` goes back to the main set. In the main set, `→` and
 `←` unfold and fold the selected pull request.
 
 A key of a bot or of a command works only at the level that shows it, so two bots can use the same
-key. The keys of the main set work at every level, except `r`, `s` and `p`: in the bot levels, they belong
-to the bots.
+key. The keys of the main set work at every level, except `r`, `s`, `p` and `z`: in the bot levels, they
+belong to the bots.
 
-| Key                | Action                                                                              |
-| ------------------ | ----------------------------------------------------------------------------------- |
-| `↑` `↓` or `k` `j` | select a pull request (the mouse wheel does it too)                                 |
-| `Enter` or `o`     | open the pull request in the browser                                                |
-| `e`                | unfold or fold the selected pull request, in the main set only                      |
-| `→`                | unfold the selected pull request                                                    |
-| `←`                | fold the selected pull request; in another level, go back one level                 |
-| `m`                | merge the pull request: squash if the repository allows it, else merge, else rebase |
-| `r`                | read the list and every pull request again now, in the main set only                |
-| `h`                | show or hide the merged, closed and draft pull requests                             |
-| `/`                | filter the list: type words of the title, repo#number, branch, state or agent       |
-| `s`                | sort the list by update, name, repository, status or creation, in the main set only |
-| `p`                | pin or unpin the selected pull request at the top of the list, in the main set only |
-| `a`                | show the commands for the agent, in the main set only                               |
-| `,`                | open the settings                                                                   |
-| `b` or `Space`     | show the list of the review bots; `Space` goes back one level in another level      |
-| `Esc`              | go back to the main set; in the main set, clear the filter                          |
-| `q`                | quit                                                                                |
+| Key                | Action                                                                                |
+| ------------------ | ------------------------------------------------------------------------------------- |
+| `↑` `↓` or `k` `j` | select a pull request (the mouse wheel does it too)                                   |
+| `Enter` or `o`     | open the pull request in the browser                                                  |
+| `e`                | unfold or fold the selected pull request, in the main set only                        |
+| `→`                | unfold the selected pull request                                                      |
+| `←`                | fold the selected pull request; in another level, go back one level                   |
+| `m`                | merge the pull request: squash if the repository allows it, else merge, else rebase   |
+| `r`                | read the list and every pull request again now, in the main set only                  |
+| `h`                | show or hide the merged, closed, draft and snoozed pull requests                      |
+| `/`                | filter the list: type words of the title, repo#number, branch, state or agent         |
+| `s`                | sort the list by update, name, repository, status or creation, in the main set only   |
+| `p`                | pin or unpin the selected pull request at the top of the list, in the main set only   |
+| `z`                | snooze the selected pull request for 1 h, or wake it; hold the key to choose the time |
+| `a`                | show the commands for the agent, in the main set only                                 |
+| `,`                | open the settings                                                                     |
+| `b` or `Space`     | show the list of the review bots; `Space` goes back one level in another level        |
+| `Esc`              | go back to the main set; in the main set, clear the filter                            |
+| `q`                | quit                                                                                  |
 
 In the list of the review bots:
 
@@ -67,3 +68,9 @@ bar then shows the filter and the count of the pull requests that it keeps, such
 
 A pinned pull request shows `★` before its name and stays at the top of the list, in each order. The
 settings keep the pins, and a pull request leaves them when it merges or closes.
+
+A snoozed pull request leaves the list and the counts until its time, then comes back by itself. Hold
+`z` to choose the time: 30 min, 1 h, 4 h, tomorrow at 9:00 or Monday at 9:00. A terminal does not
+report a held key, only its repetition, so a fast double `z` opens the same choice. `h` shows the
+snoozed pull requests, each with `⏾` and the end of its snooze, and `z` on one of them wakes it.
+A snooze changes only the list: the automatic retries and the notifications go on.
