@@ -152,7 +152,7 @@ const cli = meow(
                     selected row does it too; only in the main set
     →  ←            unfold, fold the selected pull request; in another
                     level, ← goes back one level
-    m               merge the pull request (squash, else merge, else rebase)
+    m               merge the pull request (← → pick squash, merge or rebase)
     r               read the list and every pull request again now; only in
                     the main set, because the bots use r
     h               show or hide the merged, closed and draft pull requests;

@@ -23,7 +23,7 @@ belong to the bots.
 | `e`                | unfold or fold the selected pull request, in the main set only                      |
 | `→`                | unfold the selected pull request                                                    |
 | `←`                | fold the selected pull request; in another level, go back one level                 |
-| `m`                | merge the pull request: squash if the repository allows it, else merge, else rebase |
+| `m`                | merge the pull request: the arrows pick squash, merge or rebase in the question     |
 | `r`                | read the list and every pull request again now, in the main set only                |
 | `h`                | show or hide the merged, closed, draft and snoozed pull requests                    |
 | `/`                | filter the list: type words of the title, repo#number, branch, state or agent       |
@@ -75,3 +75,6 @@ A snoozed pull request leaves the list and the counts until its time, then comes
 the Mondays, `↑` `↓` give more or less, `Enter` snoozes and `Esc` cancels. A snooze in days ends at
 9:00. `h` shows the snoozed pull requests, each with `⏾` and the end of its snooze, and `z` on one of
 them wakes it. A snooze changes only the list: the automatic retries and the notifications go on.
+
+The question of a merge shows the methods that the repository allows, with squash first, then merge,
+then rebase. The arrows or a click pick another one. A merge queue can use its own method.

@@ -553,23 +553,32 @@ export async function requestReview(pr: PullRequest, request: Request): Promise<
   return url.trim();
 }
 
-/**
- * Merges the pull request with the first method that the repository allows: squash, merge, then rebase.
- * The repository settings decide if GitHub deletes the branch.
- * GitHub refuses the merge if the pull request has a newer head than the one that the user confirmed.
- */
-export async function mergePullRequest(pr: PullRequest, head: string): Promise<void> {
+const MERGE_METHODS = ['squash', 'merge', 'rebase'] as const;
+
+export type MergeMethod = (typeof MERGE_METHODS)[number];
+
+/** Reads the merge methods that the repository allows. boo merges with the first one unless the user picks another. */
+export async function mergeMethods(repo: string): Promise<MergeMethod[]> {
   const allowed = JSON.parse(
     await gh([
       'api',
-      `repos/${pr.repo}`,
+      `repos/${repo}`,
       '--jq',
       '{squash: .allow_squash_merge, merge: .allow_merge_commit, rebase: .allow_rebase_merge}',
     ]),
-  ) as Record<'squash' | 'merge' | 'rebase', boolean>;
-  const method = (['squash', 'merge', 'rebase'] as const).find((candidate) => allowed[candidate]);
-  if (!method) throw new Error(`${pr.repo} allows no merge method`);
-  await gh(['pr', 'merge', String(pr.number), '--repo', pr.repo, `--${method}`, '--match-head-commit', head]);
+  ) as Record<MergeMethod, boolean>;
+  return MERGE_METHODS.filter((method) => allowed[method]);
+}
+
+/**
+ * Merges the pull request with `method`, or with the first method that the repository allows.
+ * The repository settings decide if GitHub deletes the branch.
+ * GitHub refuses the merge if the pull request has a newer head than the one that the user confirmed.
+ */
+export async function mergePullRequest(pr: PullRequest, head: string, method?: MergeMethod): Promise<void> {
+  const chosen = method ?? (await mergeMethods(pr.repo))[0];
+  if (!chosen) throw new Error(`${pr.repo} allows no merge method`);
+  await gh(['pr', 'merge', String(pr.number), '--repo', pr.repo, `--${chosen}`, '--match-head-commit', head]);
 }
 
 let viewer: Promise<string | undefined> | undefined;

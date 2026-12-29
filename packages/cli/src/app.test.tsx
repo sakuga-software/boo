@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { render } from 'ink-testing-library';
 import { App, type GitHub } from './app.js';
-import type { PullRequest, PullRequestSnapshot } from './github.js';
+import type { MergeMethod, PullRequest, PullRequestSnapshot } from './github.js';
 import type { LocalSession, Owner } from './sessions.js';
 import { DEFAULT_SETTINGS, type Settings } from './settings.js';
 
@@ -43,7 +43,7 @@ const approved = (patch: Partial<PullRequestSnapshot> = {}) =>
 
 interface Fake {
   gitHub: GitHub;
-  merges: { pr: PullRequest; head: string }[];
+  merges: { pr: PullRequest; head: string; method: MergeMethod | undefined }[];
 }
 
 function fakeGitHub(snapshots: Map<number, PullRequestSnapshot | Error>, extra: Partial<GitHub> = {}): Fake {
@@ -57,8 +57,9 @@ function fakeGitHub(snapshots: Map<number, PullRequestSnapshot | Error>, extra: 
     },
     requestReview: async () => 'https://github.com/acme/web/pull/1#comment',
     openInBrowser: async () => {},
-    mergePullRequest: async (target, head) => {
-      merges.push({ pr: target, head });
+    mergeMethods: async () => ['squash', 'merge', 'rebase'],
+    mergePullRequest: async (target, head, method) => {
+      merges.push({ pr: target, head, method });
       snapshots.set(target.number, snapshot({ status: 'merged' }));
     },
     ...extra,
@@ -404,6 +405,46 @@ test('m asks before a merge, n cancels it, and y merges the head that the questi
   assert.deepEqual(
     merges.map(({ pr: { number }, head }) => ({ number, head })),
     [{ number: 1, head: 'abc123' }],
+  );
+});
+
+test('the merge question shows the methods of the repository, and the arrows pick one', async (t) => {
+  const { gitHub, merges } = fakeGitHub(new Map([[1, approved()]]));
+  const app = start(gitHub);
+  t.after(() => app.unmount());
+  await frameWith(app, 'ready to merge');
+  await press(app, 'm');
+  await frameWith(app, 'Merge acme/web#1?  ←→  squash   merge   rebase   y / ⏎ yes  n / esc no');
+  await press(app, '\u001B[C', '\u001B[B', '\u001B[C', '\u001B[D', 'y');
+  await frameWith(app, 'Merged acme/web#1.');
+  assert.deepEqual(
+    merges.map(({ method }) => method),
+    ['merge'],
+  );
+});
+
+test('a merge works before boo knows the methods, and a repository with one method shows no arrows', async (t) => {
+  const { gitHub, merges } = fakeGitHub(
+    new Map([
+      [1, approved()],
+      [2, approved()],
+    ]),
+    { mergeMethods: async (repo) => (merges.length === 0 ? Promise.reject(new Error(repo)) : ['rebase']) },
+  );
+  const app = start(gitHub);
+  t.after(() => app.unmount());
+  await frameWith(app, '2 ready');
+  await press(app, 'm');
+  await frameWith(app, 'method not read');
+  await press(app, 'y');
+  await frameWith(app, 'Merged acme/web#1.');
+  await press(app, 'm');
+  await frameWith(app, 'Merge acme/web#2?   rebase   y / ⏎ yes');
+  await press(app, 'y');
+  await frameWith(app, 'Merged acme/web#2.');
+  assert.deepEqual(
+    merges.map(({ method }) => method),
+    [undefined, 'rebase'],
   );
 });
 
