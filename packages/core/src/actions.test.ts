@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  MESSAGE,
+  messageAbout,
   actionForKey,
   actionsOf,
   BOT_BAR_WIDTH,
@@ -152,8 +154,17 @@ test('the agent level sends a command only to a pull request with a local sessio
   assert.equal(refusal(fix, { left: false, dryRun: true, local: true }), 'dry run: the tool sends nothing');
   assert.deepEqual(
     actionsOf('agent').map((action) => action.key),
-    ['b', 'r', 'f', 't', 'w'],
+    ['a', 'b', 'r', 'f', 't', 'w'],
   );
+});
+
+test('a message needs an open pull request with a local session, and names the pull request', () => {
+  assert.equal(actionForKey('a', 'agent'), MESSAGE);
+  assert.match(refusal(MESSAGE, { left: false, dryRun: false })!, /no Claude Code session/);
+  assert.equal(refusal(MESSAGE, { left: false, dryRun: false, local: true }), null);
+  assert.equal(refusal(MESSAGE, { left: false, dryRun: true, local: true }), 'dry run: the tool sends nothing');
+  assert.equal(refusal(MESSAGE, { left: true, dryRun: false, local: true }), 'this pull request is no longer open');
+  assert.equal(messageAbout('https://x/pull/1', 'do it'), 'About https://x/pull/1:\n\ndo it');
 });
 
 test('the agent level opens a cloud session online, with no local session and even in a dry run', () => {

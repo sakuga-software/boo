@@ -155,12 +155,19 @@ const cli = meow(
     m               merge the pull request (← → pick squash, merge or rebase)
     r               read the list and every pull request again now; only in
                     the main set, because the bots use r
-    h               show or hide the merged, closed and draft pull requests;
+    h               show or hide the merged, closed, draft and snoozed pull
+                    requests;
                     they are hidden by default
+    /               filter the list by words; esc clears the filter
+    s               sort by update, name, repository, status or creation
+    p               pin or unpin the pull request at the top of the list
+    z               snooze the pull request for 1 h, or wake it; Ctrl+Z
+                    chooses the time with the arrows
     a               show the commands for the agent, in the main set only:
-                    b rebase, r review, f fix, t test; each one sends a
+                    a types your own message, b rebase, r review, f fix,
+                    t test; each one sends a
                     prompt to the local session of the pull request, which
-                    reads it after its current turn; "agentPrompts" in the
+                    reads it at its next step; "agentPrompts" in the
                     settings file changes a prompt ({url}, {branch}, {base});
                     w opens the cloud session that the description links
     ,               open the settings: the hidden pull requests, the parts of

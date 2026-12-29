@@ -366,7 +366,9 @@ const MESSAGE_TAG = 'cross-session-message';
 /** The two lines that put a message in the inbox of a session: the token of the inbox, then the message. */
 export function inboxFrames(session: LocalSession, token: string, text: string, id = randomUUID()): string {
   // Claude Code shows the message as one from another session with this name. It has no reply address.
-  const content = `<${MESSAGE_TAG} from-name="boo">\n${text}\n</${MESSAGE_TAG}>`;
+  // A tag in the text must not end the message early.
+  const body = text.replace(/<(?=\s*\/?\s*cross-session-message)/gi, '&lt;');
+  const content = `<${MESSAGE_TAG} from-name="boo">\n${body}\n</${MESSAGE_TAG}>`;
   const message = {
     msgV: 1,
     msg_id: id,
@@ -388,7 +390,7 @@ async function inboxToken(session: LocalSession, home: string): Promise<string> 
 }
 
 /**
- * Puts a message in the inbox of a session. The session reads it after its current turn, as a message
+ * Puts a message in the inbox of a session. The session reads it at its next step, as a message
  * from another session. Claude Code does not run a slash command that comes this way.
  */
 export async function sendToSession(session: LocalSession, text: string, home = claudeHome()): Promise<void> {

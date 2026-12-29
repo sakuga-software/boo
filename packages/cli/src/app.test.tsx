@@ -643,6 +643,68 @@ test('m refuses to merge a stale pull request: its approval can be old', async (
   assert.deepEqual(merges, []);
 });
 
+function startMessage(status: string, send: (text: string) => Promise<void>) {
+  const session: LocalSession = {
+    pid: 1,
+    sessionId: 's1',
+    name: 'search',
+    status,
+    cwd: '/work',
+    socket: '/tmp/s.sock',
+  };
+  const { gitHub } = fakeGitHub(new Map([[1, approved()]]));
+  return render(
+    <App
+      options={{ org: 'acme', authors: ['@me'], watch: true, dryRun: false, interactive: true }}
+      gitHub={gitHub}
+      sessions={{
+        readOwners: async () => new Map([['acme/web#1', { session, linkedAt: new Date(now) }]]),
+        send: async (_, text) => send(text),
+      }}
+      settings={DEFAULT_SETTINGS}
+      saveSettings={async () => {}}
+    />,
+  );
+}
+
+test('a a types a message to the local session: letters run no command, a paste keeps its lines, enter sends', async (t) => {
+  const sent: string[] = [];
+  const app = startMessage('waiting', async (text) => void sent.push(text));
+  t.after(() => app.unmount());
+  await frameWith(app, '✻ search');
+  await press(app, 'a', 'a');
+  await frameWith(app, '→ search · web#1:');
+  assert.match(app.lastFrame() ?? '', /search waits for an answer/);
+  await press(app, '\r', 'm', 'q', 'x', '\u007F', ' ', '\u001B[D', 'one\r\ntwo\u0007\r', 'é');
+  await frameWith(app, 'web#1: mq one↵two↵é');
+  assert.deepEqual(sent, []);
+  await press(app, '\r');
+  await frameWith(app, 'Sent the message to search for acme/web#1.');
+  assert.deepEqual(sent, ['About https://github.com/acme/web/pull/1:\n\nmq one\ntwo\né']);
+});
+
+test('a message that fails comes back at the next try, and esc sends nothing', async (t) => {
+  let tries = 0;
+  const app = startMessage('idle', async () => {
+    tries += 1;
+    if (tries === 1) throw new Error('no inbox key');
+  });
+  t.after(() => app.unmount());
+  await frameWith(app, '✻ search');
+  await press(app, 'a', 'a', 'hello', '\r');
+  await frameWith(app, 'Could not send to search: no inbox key.');
+  await press(app, 'a');
+  await frameWith(app, 'web#1: hello');
+  app.stdin.write('\u001B');
+  await frameWith(app, 'Cancelled.');
+  assert.equal(tries, 1);
+  await press(app, 'a', '\r');
+  await frameWith(app, 'Sent the message to search');
+  await press(app, 'a');
+  await frameWith(app, '→ search · web#1: ');
+  assert.doesNotMatch(app.lastFrame() ?? '', /hello/);
+});
+
 test('two pull requests of two sub-agents of one session show the two sub-agents', async (t) => {
   const { gitHub } = fakeGitHub(
     new Map([

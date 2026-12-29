@@ -20,7 +20,7 @@ reads the list in a terminal. An orchestrator reads the same state as JSON.
   session opened the pull request, its task shows too, with its state: working, done, or failed
   with its error. [Agents and sessions](https://sakuga-software.github.io/boo/agents/)
 - **It talks to the agent.** `a` sends a prompt to the session that owns the pull request: rebase,
-  review, fix or test. The session reads it after its current turn.
+  review, fix, test, or your own message. The session reads it at its next step.
 - **It feeds your orchestrator.** `boo --json` prints the state of each pull request, with keys that
   stay the same from one version to the next. `boo --watch --events` streams each change as one
   line of NDJSON: a state, a review, a check, a comment of a person that the agent must read, a
