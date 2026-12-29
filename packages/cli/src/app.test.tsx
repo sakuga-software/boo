@@ -197,6 +197,50 @@ test('s sorts the list by name, repository, status and creation, then by update 
   );
 });
 
+test('p pins the selected pull request at the top for every sort, p again unpins it, and a merge unpins it', async (t) => {
+  const snapshots = new Map<number, PullRequestSnapshot | Error>([
+    [1, snapshot()],
+    [2, snapshot()],
+    [3, snapshot()],
+  ]);
+  const { gitHub } = fakeGitHub(snapshots);
+  const saved: Settings[] = [];
+  const app = render(
+    <App
+      options={{ org: 'acme', authors: ['@me'], watch: true, dryRun: false, interactive: true }}
+      gitHub={gitHub}
+      sessions={{ readOwners: async () => new Map(), send: async () => {} }}
+      settings={{ ...DEFAULT_SETTINGS, hideMerged: false }}
+      saveSettings={async (next) => void saved.push(next)}
+    />,
+  );
+  t.after(() => app.unmount());
+  const order = () => [...(app.lastFrame() ?? '').matchAll(/web#(\d) +feat/g)].map((match) => match[1]).join('');
+  await frameWith(app, 'web#3');
+  await press(app, 'j', 'j', 'p');
+  await frameWith(app, 'Pinned acme/web#3.');
+  assert.equal(order(), '312');
+  assert.match(app.lastFrame() ?? '', /★ web#3/);
+  assert.match(app.lastFrame() ?? '', /p unpin/);
+  await press(app, 's');
+  await frameWith(app, 'sort: name');
+  assert.equal(order(), '312');
+  await press(app, 's', 's', 's', 's');
+  await frameWith(app, 'sort: updated');
+  await press(app, 'p');
+  await frameWith(app, 'Unpinned acme/web#3.');
+  assert.equal(order(), '123');
+  await press(app, 'p');
+  await frameWith(app, 'Pinned acme/web#3.');
+  snapshots.set(3, snapshot({ status: 'merged' }));
+  await press(app, 'r');
+  await frameWith(app, 'merged');
+  const end = Date.now() + 2_000;
+  while (Date.now() < end && saved.at(-1)?.pinned) await sleep(20);
+  assert.equal(saved.at(-1)?.pinned, undefined);
+  assert.doesNotMatch(app.lastFrame() ?? '', /★/);
+});
+
 test('/ filters the list as the user types, enter keeps the filter, and esc clears it', async (t) => {
   const { gitHub } = fakeGitHub(
     new Map([

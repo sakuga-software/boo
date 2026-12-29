@@ -7,14 +7,14 @@ With `--watch` in a terminal, the tool opens in full screen and takes keys and m
 counts and the action bar stay at the bottom of the window. Piped or scheduled runs stay as they are.
 
 The action bar has three levels. The main set shows open, merge, refresh, the hidden pull requests,
-the order of the list, the commands for the agent and the settings. `b` or `Space` shows the list of the review bots. `a`
+the order of the list, the pin, the commands for the agent and the settings. `b` or `Space` shows the list of the review bots. `a`
 shows the commands for the agent. The key of a bot opens the menu of that bot, with its commands.
 `←` or `Space` goes back one level, and `Esc` goes back to the main set. In the main set, `→` and
 `←` unfold and fold the selected pull request.
 
 A key of a bot or of a command works only at the level that shows it, so two bots can use the same
-key. The keys of the main set work at every level, except `r` and `s`: in the bot levels, they belong to
-the bots.
+key. The keys of the main set work at every level, except `r`, `s` and `p`: in the bot levels, they belong
+to the bots.
 
 | Key                | Action                                                                              |
 | ------------------ | ----------------------------------------------------------------------------------- |
@@ -28,6 +28,7 @@ the bots.
 | `h`                | show or hide the merged, closed and draft pull requests                             |
 | `/`                | filter the list: type words of the title, repo#number, branch, state or agent       |
 | `s`                | sort the list by update, name, repository, status or creation, in the main set only |
+| `p`                | pin or unpin the selected pull request at the top of the list, in the main set only |
 | `a`                | show the commands for the agent, in the main set only                               |
 | `,`                | open the settings                                                                   |
 | `b` or `Space`     | show the list of the review bots; `Space` goes back one level in another level      |
@@ -63,3 +64,6 @@ every command for the agent and every merge.
 While you type a filter, the list keeps each pull request that has all the words, in any order and
 in any case. `↑` `↓` select a pull request, `Enter` keeps the filter and `Esc` clears it. The action
 bar then shows the filter and the count of the pull requests that it keeps, such as `fail · 2/14`.
+
+A pinned pull request shows `★` before its name and stays at the top of the list, in each order. The
+settings keep the pins, and a pull request leaves them when it merges or closes.
