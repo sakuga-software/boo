@@ -18,3 +18,9 @@ test('settings with no valid push switch have no push key, and every state is on
     assert.equal(pushOn(settings, 'merged'), true);
   }
 });
+
+test('the sort keeps a known order, and "updated" or an unknown order gives the default', () => {
+  assert.equal(parseSettings({ sort: 'repo' }).sort, 'repo');
+  assert.equal(parseSettings({ sort: 'updated' }).sort, undefined);
+  assert.equal(parseSettings({ sort: 'size' }).sort, undefined);
+});

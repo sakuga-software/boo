@@ -8,6 +8,8 @@ export interface PullRequest {
   number: number;
   title: string;
   url: string;
+  /** The time of the creation. A list that an older version kept has none. */
+  createdAt?: string;
 }
 
 export type PullRequestStatus = 'open' | 'draft' | 'merged' | 'closed';
