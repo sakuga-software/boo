@@ -93,6 +93,11 @@ function start(
 
 type Rendered = ReturnType<typeof start>;
 
+function resize(app: Rendered, columns: number) {
+  Object.defineProperty(app.stdout, 'columns', { value: columns, configurable: true });
+  app.stdout.emit('resize');
+}
+
 async function frameWith(app: Rendered, text: string, timeoutMs = 2_000): Promise<string> {
   const end = Date.now() + timeoutMs;
   while (Date.now() < end) {
@@ -150,6 +155,11 @@ test('a row counts its checks that fail, run and wait on its total, and the foot
   assert.match(frame, /web#1.*✖ 1 ◌ 1 ⧗ 2 ✔ 1 \/ 5/);
   assert.match(frame, /web#2.*⧗ 1 \/ 1/);
   assert.match(frame, /1 ready · 1 failing · 1 awaiting +CI ◌ 1 running · ⧗ 3 waiting · ✖ 1 failing \/ 7$/m);
+  resize(app, 132);
+  await frameWith(app, '✖ 1 failing / 7');
+  assert.doesNotMatch(app.lastFrame() ?? '', /passed/);
+  resize(app, 133);
+  await frameWith(app, 'CI ◌ 1 running · ⧗ 3 waiting · ✖ 1 failing · ✔ 2 passed / 7');
 });
 
 test('s sorts the list by name, repository, status and creation, then by update again, and saves the order', async (t) => {
