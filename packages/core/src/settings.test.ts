@@ -24,3 +24,9 @@ test('the sort keeps a known order, and "updated" or an unknown order gives the 
   assert.equal(parseSettings({ sort: 'updated' }).sort, undefined);
   assert.equal(parseSettings({ sort: 'size' }).sort, undefined);
 });
+
+test('the pinned list keeps its keys, and an empty or invalid list gives none', () => {
+  assert.deepEqual(parseSettings({ pinned: ['acme/web#2', 'acme/api#7'] }).pinned, ['acme/web#2', 'acme/api#7']);
+  assert.equal(parseSettings({ pinned: [] }).pinned, undefined);
+  assert.equal(parseSettings({ pinned: 'acme/web#2' }).pinned, undefined);
+});

@@ -219,9 +219,25 @@ const SORT_LABELS: Record<SortKey, string> = {
   created: 'created',
 };
 
-/** Puts the rows in the order of the setting. With grouping, each stacked pull request follows the one that it merges into. */
-function arrange(rows: Row[], grouped: boolean, sort?: SortKey): { rows: Row[]; places: Map<string, Placement> } {
+/** The pinned rows first, each part in the order of the setting. */
+function pinFirst(rows: Row[], sort: SortKey | undefined, pinned: readonly string[] = []): Row[] {
   const sorted = sortRows(rows, sort);
+  if (pinned.length === 0) return sorted;
+  const isPinned = (row: Row) => pinned.includes(keyOf(row.pr));
+  return [...sorted.filter(isPinned), ...sorted.filter((row) => !isPinned(row))];
+}
+
+/**
+ * Puts the rows in the order of the setting, the pinned rows first. With grouping, each stacked pull
+ * request follows the one that it merges into.
+ */
+function arrange(
+  rows: Row[],
+  grouped: boolean,
+  sort?: SortKey,
+  pinned?: readonly string[],
+): { rows: Row[]; places: Map<string, Placement> } {
+  const sorted = pinFirst(rows, sort, pinned);
   const byKey = new Map(sorted.map((row) => [keyOf(row.pr), row]));
   const placed = grouped ? placeStacks(sorted.map(stackItemOf)) : [...byKey.keys()].map(alone);
   return { rows: placed.map(({ key }) => byKey.get(key)!), places: new Map(placed.map((place) => [place.key, place])) };
@@ -895,6 +911,7 @@ export function App(props: AppProps) {
     (rows ?? []).filter((row) => !isHidden(row, settings, revealed)),
     settings.stacks,
     settings.sort,
+    settings.pinned,
   );
   const keys = shownRows.map((row) => keyOf(row.pr));
   const selection = reselect(allKeys, keys, selected);
@@ -906,9 +923,8 @@ export function App(props: AppProps) {
     const all = [...rowsRef.current.values()];
     const everyKey = all.map((row) => keyOf(row.pr));
     const shown = all.filter((row) => !isHidden(row, settingsRef.current, revealedRef.current));
-    const shownKeys = arrange(shown, settingsRef.current.stacks, settingsRef.current.sort).rows.map((row) =>
-      keyOf(row.pr),
-    );
+    const { stacks, sort, pinned } = settingsRef.current;
+    const shownKeys = arrange(shown, stacks, sort, pinned).rows.map((row) => keyOf(row.pr));
     return { shownKeys, key: reselect(everyKey, shownKeys, selectedRef.current) };
   }
 
@@ -921,6 +937,21 @@ export function App(props: AppProps) {
     confirmationRef.current = next;
     setConfirmation(next);
   }
+
+  // A pull request that merges or closes leaves the pinned list.
+  useEffect(() => {
+    const pinned = settingsRef.current.pinned;
+    if (!pinned) return;
+    const gone = (key: string) => {
+      const left = rowsRef.current.get(key)?.left;
+      return left === 'merged' || left === 'closed';
+    };
+    if (!pinned.some(gone)) return;
+    const kept = pinned.filter((key) => !gone(key));
+    const { pinned: _old, ...rest } = settingsRef.current;
+    store(kept.length > 0 ? { ...rest, pinned: kept } : rest);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- The check runs after each change of the rows: `store` reads refs.
+  }, [rows]);
 
   // Hiding a row, by h or by a refresh that closes it, moves the selection. Keep the move after the rows show again.
   useEffect(() => {
@@ -975,6 +1006,17 @@ export function App(props: AppProps) {
     store(next === 'updated' ? rest : { ...rest, sort: next });
     select(live().key);
     setFlash({ text: `Sorted by ${SORT_LABELS[next]}.`, color: 'gray' });
+  }
+
+  function togglePin() {
+    const key = live().key;
+    if (!key) return;
+    const pinned = settingsRef.current.pinned ?? [];
+    const next = pinned.includes(key) ? pinned.filter((other) => other !== key) : [...pinned, key];
+    const { pinned: _old, ...rest } = settingsRef.current;
+    store(next.length > 0 ? { ...rest, pinned: next } : rest);
+    select(key);
+    setFlash({ text: `${next.includes(key) ? 'Pinned' : 'Unpinned'} ${key}.`, color: 'gray' });
   }
 
   function toggleSetting(key: SettingKey) {
@@ -1326,6 +1368,7 @@ export function App(props: AppProps) {
     if (id === 'unfold' || (id === 'e' && modeRef.current === 'main')) return unfold();
     if (id === 'r' && modeRef.current === 'main') return refreshAll();
     if (id === 's' && modeRef.current === 'main') return cycleSort();
+    if (id === 'p' && modeRef.current === 'main') return togglePin();
     if (id === ',') return openPanel(0);
     if (id === 'bots' || (id === 'b' && modeRef.current === 'main')) return switchMode('bots');
     if (id === 'agent' || (id === 'a' && modeRef.current === 'main')) return switchMode('agent');
@@ -1579,6 +1622,7 @@ export function App(props: AppProps) {
               lines={lines.get(row)!}
               expanded={expanded(row)}
               selected={options.interactive && keyOf(row.pr) === selection}
+              pinned={settings.pinned?.includes(keyOf(row.pr)) ?? false}
             />
           ))}
           {options.interactive && (
@@ -1612,6 +1656,7 @@ export function App(props: AppProps) {
           revealed={revealed}
           hiddenCount={hiddenCount}
           sort={settings.sort ?? 'updated'}
+          pinnedSelection={Boolean(selection && settings.pinned?.includes(selection))}
           mode={mode}
           panelOpen={panel !== undefined}
           editing={editingHint(authorsDraft, botDraft)}
@@ -2307,6 +2352,8 @@ interface RowViewProps {
   lines: DetailLine[];
   expanded: boolean;
   selected: boolean;
+  /** The row is in the pinned list of the settings. */
+  pinned: boolean;
 }
 
 function lastReviewText(summary: Summary, now: Date): string {
@@ -2352,6 +2399,7 @@ function RowView({
   lines,
   expanded,
   selected,
+  pinned,
 }: RowViewProps) {
   const name = shortName(row.pr, options);
   const before = options.interactive ? SELECTION_WIDTH : 0;
@@ -2389,6 +2437,7 @@ function RowView({
           </Box>
         )}
         <Box flexShrink={0} marginRight={2}>
+          {pinned && <Text color="yellow">★ </Text>}
           <Text bold inverse={selected}>
             {name}#{row.pr.number}
           </Text>
@@ -2548,6 +2597,8 @@ interface ControlsProps {
   hiddenCount: number;
   /** The order of the list. */
   sort: SortKey;
+  /** The selected pull request is pinned. */
+  pinnedSelection: boolean;
   mode: Mode;
   panelOpen: boolean;
   /** The hint of the line that the user types in the settings panel. Undefined: the user types nothing. */
@@ -2607,6 +2658,7 @@ function ActionBar({
   revealed,
   hiddenCount,
   sort,
+  pinnedSelection,
   mode,
   short: shortMain,
   shortBots,
@@ -2676,6 +2728,7 @@ function ActionBar({
       <Button id="r" hotkey="r" label="refresh" short={short} register={registerButton} />
       <Button id="h" hotkey="h" label={hiddenLabel(revealed, hiddenCount)} short={short} register={registerButton} />
       <Button id="s" hotkey="s" label={`sort: ${SORT_LABELS[sort]}`} short={short} register={registerButton} />
+      <Button id="p" hotkey="p" label={pinnedSelection ? 'unpin' : 'pin'} short={short} register={registerButton} />
       <Button id="bots" hotkey="b" label="bots" short={short} register={registerButton} />
       <Button
         id="agent"

@@ -88,6 +88,8 @@ export type Settings = Record<SettingKey, boolean> & {
   quiet?: Quiet;
   /** The order of the list. Undefined: "updated". */
   sort?: SortKey;
+  /** The pull requests at the top of the list, as "owner/repo#number". */
+  pinned?: string[];
 };
 
 /** True if the user gets a push notification when a pull request enters `state`. */
@@ -224,6 +226,8 @@ export function parseSettings(value: unknown): Settings {
   const reviewerChecks = parseAuthors((value as Record<string, unknown>).reviewerChecks);
   if (reviewerChecks) settings.reviewerChecks = reviewerChecks;
   if ((value as Record<string, unknown>).drafts === 'show') settings.drafts = 'show';
+  const pinned = parseAuthors((value as Record<string, unknown>).pinned);
+  if (pinned) settings.pinned = pinned;
   const sort = (value as Record<string, unknown>).sort;
   if (SORT_KEYS.some((key) => key === sort) && sort !== 'updated') settings.sort = sort as SortKey;
   const push = (value as Record<string, unknown>).push;
