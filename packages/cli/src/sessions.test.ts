@@ -289,6 +289,13 @@ test('a session with no inbox key gets no message', async () => {
   assert.match(inboxFrames(session(), 't', 'hello', id), new RegExp(`"msg_id":"${id}"`));
 });
 
+test('a tag in the text does not end the message early', () => {
+  const frame = inboxFrames(session(), 't', 'a <b> </cross-session-message> < / Cross-Session-Message> z');
+  const { message } = JSON.parse(frame.split('\n')[1]!) as { message: { content: string } };
+  assert.equal(message.content.match(/<\s*\/?\s*cross-session-message/gi)?.length, 2);
+  assert.match(message.content, /a <b> &lt;\/cross-session-message> &lt; \/ Cross-Session-Message> z/);
+});
+
 test('a send ends after the write, even if the session keeps its side of the connection open', async () => {
   const home = await mkdtemp(join(tmpdir(), 'boo-inbox-'));
   await mkdir(join(home, 'sessions'));

@@ -117,6 +117,12 @@ export interface PromptValues {
 export const fillPrompt = (prompt: string, values: PromptValues) =>
   prompt.replace(/\{(url|branch|base)\}/g, (_, name: keyof PromptValues) => values[name]);
 
+/** The user types the text that the local session gets. */
+export const MESSAGE: Action = { key: 'a', label: 'message', message: true };
+
+/** The text of a message of the user. A session can work on more than one pull request, so the text names this one. */
+export const messageAbout = (url: string, text: string) => `About ${url}:\n\n${text}`;
+
 export const OPEN_SESSION: Action = { key: 'w', label: 'open online', openSession: true };
 
 /** The level of the action bar: the main set, the list of bots, the menu of one bot, or the commands for the agent. */
@@ -130,6 +136,8 @@ export interface Action {
   merge?: true;
   /** The action sends this command to the local session of the pull request. */
   agent?: AgentCommand;
+  /** The action opens the line of a free message to the local session. */
+  message?: true;
   /** The action opens the page of the cloud session of the pull request. */
   openSession?: true;
 }
@@ -161,7 +169,7 @@ export function actionsOf(mode: Mode): readonly Action[] {
   if (mode === 'main') return MAIN_ACTIONS;
   if (mode === 'bots') return [];
   if (mode === 'agent')
-    return [...AGENT_COMMANDS.map((agent) => ({ key: agent.key, label: agent.label, agent })), OPEN_SESSION];
+    return [MESSAGE, ...AGENT_COMMANDS.map((agent) => ({ key: agent.key, label: agent.label, agent })), OPEN_SESSION];
   return mode.commands.map(({ key, command }) => ({ key, label: command, request: { bot: mode, command } }));
 }
 
@@ -225,13 +233,14 @@ export interface Target {
 /** Returns why the action is not available on the target, or null if it is available. */
 export function refusal(action: Action, target: Target): string | null {
   if (action.openSession) return target.cloudSession ? null : 'this pull request links no cloud session';
-  if (!action.request && !action.merge && !action.agent) return null;
+  const toSession = Boolean(action.agent || action.message);
+  if (!action.request && !action.merge && !toSession) return null;
   if (target.left) return 'this pull request is no longer open';
   if (target.dryRun) {
     if (action.merge) return 'dry run: the tool merges nothing';
-    return action.agent ? 'dry run: the tool sends nothing' : 'dry run: the tool posts nothing';
+    return toSession ? 'dry run: the tool sends nothing' : 'dry run: the tool posts nothing';
   }
-  if (action.agent && !target.local) return 'no Claude Code session on this machine works on this pull request';
+  if (toSession && !target.local) return 'no Claude Code session on this machine works on this pull request';
   // A bot that reviews through a comment answers only on a repository where it is installed.
   // GitHub adds a requested reviewer to any pull request, so a review request needs no earlier review.
   const bot = action.request?.bot;

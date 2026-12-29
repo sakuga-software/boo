@@ -33,8 +33,8 @@ boo --watch
     sub-agent that opened the pull request shows its task: working, done, or failed with its error.
   </Card>
   <Card title="Talks to the agent" icon="comment">
-    `a` sends a prompt to the session that owns the pull request: rebase, review, fix or test. The session reads it
-    after its current turn.
+    `a` sends a prompt to the session that owns the pull request: rebase, review, fix, test, or your own message. The
+    session reads it at its next step.
   </Card>
   <Card title="Feeds your orchestrator" icon="seti:json">
     `--json` gives the state of each pull request. `--watch --events` streams each change as NDJSON: a state, a review,

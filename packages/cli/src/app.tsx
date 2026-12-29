@@ -1,4 +1,4 @@
-import { Box, Text, useApp, useInput, useStdin, useStdout, useWindowSize, type DOMElement } from 'ink';
+import { Box, Text, useApp, useInput, usePaste, useStdin, useStdout, useWindowSize, type DOMElement } from 'ink';
 import Spinner from 'ink-spinner';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { homedir } from 'node:os';
@@ -9,6 +9,8 @@ import {
   botBarWidth,
   CODERABBIT,
   fillPrompt,
+  MESSAGE,
+  messageAbout,
   isAbsent,
   isCodeRabbit,
   moveSelection,
@@ -354,6 +356,13 @@ interface MergeChoice {
   failed?: boolean;
 }
 
+/** The message that the user types for the local session of a pull request. */
+interface MessageDraft {
+  pr: PullRequest;
+  session: LocalSession;
+  text: string;
+}
+
 interface PostControls {
   post(pr: PullRequest, request: Request): Promise<void>;
   /** `fresh`: read GitHub, not the cache that other runs share. */
@@ -413,6 +422,10 @@ export function App(props: AppProps) {
   const filterEditingRef = useRef(false);
   const [mergeChoice, setMergeChoice] = useState<MergeChoice>({ index: 0 });
   const mergeChoiceRef = useRef<MergeChoice>({ index: 0 });
+  const [messageDraft, setMessageDraft] = useState<MessageDraft>();
+  const messageDraftRef = useRef<MessageDraft>(undefined);
+  // The text of a message that did not go out. The next message for the same pull request starts with it.
+  const unsent = useRef<{ key: string; text: string }>(undefined);
   // The pull request whose snooze the user chooses, with the choice of now.
   const [snoozing, setSnoozing] = useState<Snoozing>();
   const snoozingRef = useRef<Snoozing>(undefined);
@@ -1201,7 +1214,10 @@ export function App(props: AppProps) {
   }
 
   const typing = () =>
-    authorsDraftRef.current !== undefined || botDraftRef.current !== undefined || filterEditingRef.current;
+    authorsDraftRef.current !== undefined ||
+    botDraftRef.current !== undefined ||
+    filterEditingRef.current ||
+    messageDraftRef.current !== undefined;
 
   function draftBot(next: BotDraft | undefined) {
     botDraftRef.current = next;
@@ -1361,6 +1377,52 @@ export function App(props: AppProps) {
     return true;
   }
 
+  function draftMessage(next: MessageDraft | undefined) {
+    messageDraftRef.current = next;
+    setMessageDraft(next);
+  }
+
+  function typeMessageKey(char: string) {
+    const draft = messageDraftRef.current!;
+    if (char === '\r') return sendMessage(draft);
+    if (char === '\u001B') {
+      draftMessage(undefined);
+      return setFlash({ text: 'Cancelled.', color: 'gray' });
+    }
+    if (char === BACKSPACE) return draftMessage({ ...draft, text: [...draft.text].slice(0, -1).join('') });
+    if (char >= ' ') draftMessage({ ...draft, text: draft.text + char });
+  }
+
+  /** A paste can hold several lines. Its line ends go in the text and do not send it. */
+  function pasteMessage(input: string) {
+    const draft = messageDraftRef.current!;
+    // oxlint-disable-next-line no-control-regex -- A control character of a paste must not reach the session.
+    const text = input.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, '');
+    draftMessage({ ...draft, text: draft.text + text });
+  }
+
+  function sendMessage({ pr, session, text }: MessageDraft) {
+    const key = keyOf(pr);
+    if (!text.trim()) return;
+    draftMessage(undefined);
+    const row = rowsRef.current.get(key);
+    // A refresh can close the pull request, and the session can end, while the user types.
+    const refused = row ? refusal(MESSAGE, targetOf(row)) : 'it is not in the list now';
+    const fail = (why: string) => {
+      unsent.current = { key, text };
+      setFlash({ text: `Could not send to ${session.name}: ${why}. a then a brings the text back.`, color: 'red' });
+    };
+    if (refused) return fail(refused);
+    setFlash({ text: `Sending to ${session.name}…`, color: 'blue' });
+    sessions.send(session, messageAbout(pr.url, text.trim())).then(
+      () => {
+        unsent.current = undefined;
+        setFlash({ text: `Sent the message to ${session.name} for ${key}.`, color: 'green' });
+      },
+      (error) => fail(message(error)),
+    );
+  }
+
   function chooseMethod(choice: MergeChoice) {
     mergeChoiceRef.current = choice;
     setMergeChoice(choice);
@@ -1411,6 +1473,11 @@ export function App(props: AppProps) {
         (error) => setFlash({ text: `Could not open the cloud session of ${key}: ${message(error)}`, color: 'red' }),
       );
       return;
+    }
+    if (action.message) {
+      const text = unsent.current?.key === key ? unsent.current.text : '';
+      setFlash(undefined);
+      return draftMessage({ pr: row.pr, session: ownersRef.current.get(key)!.session, text });
     }
     if (action.agent) {
       const session = ownersRef.current.get(key)!.session;
@@ -1512,6 +1579,11 @@ export function App(props: AppProps) {
       return;
     }
     if (confirmationRef.current) return;
+    if (messageDraftRef.current) {
+      if (id === 'message:send') typeMessageKey('\r');
+      if (id === 'message:esc') typeMessageKey('\u001B');
+      return;
+    }
     if (id === 'setting:authors') {
       if (botDraftRef.current !== undefined) return;
       openPanel(AUTHORS_LINE);
@@ -1593,6 +1665,7 @@ export function App(props: AppProps) {
       else if (char === 'n' || char === '\u001B') answer(false);
       return;
     }
+    if (messageDraftRef.current) return typeMessageKey(char);
     if (snoozingRef.current) return typeSnoozeKey(char);
     if (panelRef.current !== undefined) return typePanelKey(char);
     if (filterEditingRef.current) return typeFilterKey(char);
@@ -1624,6 +1697,11 @@ export function App(props: AppProps) {
       if (snoozingRef.current && (key.leftArrow || key.rightArrow))
         return changeSnooze((draft) => changeOption(draft, key.rightArrow ? 1 : -1));
       if (key.ctrl && input === 'z') return press('ctrl+z');
+      if (messageDraftRef.current) {
+        if (key.leftArrow || key.rightArrow) return;
+        // A terminal with no bracketed paste gives a paste as keys. Text after a line end shows that it is one.
+        if (!key.escape && /[\r\n][^\r\n]/.test(input)) return pasteMessage(input);
+      }
       // → shows the details of the selected row. ← hides them, or goes back one level in a menu.
       const free = !confirmationRef.current && !snoozingRef.current && panelRef.current === undefined;
       if (key.rightArrow) return free ? unfold(undefined, true) : undefined;
@@ -1656,6 +1734,10 @@ export function App(props: AppProps) {
     { isActive: options.interactive },
   );
 
+  usePaste((text) => messageDraftRef.current && pasteMessage(text), {
+    isActive: options.interactive && messageDraft !== undefined,
+  });
+
   useEffect(() => {
     if (!flash) return;
     const timer = setTimeout(() => setFlash(undefined), 5_000);
@@ -1664,7 +1746,8 @@ export function App(props: AppProps) {
 
   // A click selects a row. A click on the selected row shows or hides its details.
   function click(key: string) {
-    if (confirmationRef.current || snoozingRef.current || panelRef.current !== undefined) return;
+    if (confirmationRef.current || snoozingRef.current || messageDraftRef.current) return;
+    if (panelRef.current !== undefined) return;
     if (key === live().key) unfold(key);
     else select(key);
   }
@@ -1857,6 +1940,14 @@ export function App(props: AppProps) {
           confirmation={confirmation}
           mergeChoice={mergeChoice}
           flash={flash}
+          messageDraft={
+            messageDraft && {
+              to: messageDraft.session.name,
+              pull: `${shortName(messageDraft.pr, options)}#${messageDraft.pr.number}`,
+              text: messageDraft.text,
+              warning: sessionWarning(messageDraft.session),
+            }
+          }
           registerButton={registerButton}
           disabledCommands={options.dryRun}
           revealed={revealed}
@@ -2268,7 +2359,7 @@ function agentLines(agent: AgentInfo): ReactNode[] {
       </Text>,
       <Text key="cwd" dimColor wrap="truncate-end">
         {session.cwd.replace(homedir(), '~')}
-        {subAgent && ` · session ${sessionState(session)}`} · a sends rebase, review, fix or test
+        {subAgent && ` · session ${sessionState(session)}`} · a sends a message, rebase, review, fix or test
       </Text>,
     ];
   if (agent.cloudSession)
@@ -2447,7 +2538,7 @@ function detailLines(row: Row, view: View, agent: AgentInfo | undefined, layout:
 }
 
 function sessionWarning(session: LocalSession): string | undefined {
-  if (isWorking(session)) return `${session.name} is working: it reads the message after its current turn.`;
+  if (isWorking(session)) return `${session.name} is working: it reads the message at its next step.`;
   if (session.status === 'waiting')
     return `${session.name} waits for ${session.waitingFor ?? 'an answer'}: it reads the message after that.`;
   return undefined;
@@ -2823,6 +2914,7 @@ function Footer({ rows, snoozed, triggered, done, listError, options, short, sho
 
 interface ControlsProps {
   mergeChoice: MergeChoice;
+  messageDraft: { to: string; pull: string; text: string; warning: string | undefined } | undefined;
   confirmation?: Confirmation;
   flash?: { text: string; color: string };
   registerButton: (id: string) => (node: DOMElement | null) => void;
@@ -3026,7 +3118,7 @@ function Question({ confirmation }: { confirmation: Confirmation }) {
 }
 
 function Controls(props: ControlsProps) {
-  const { confirmation, flash, registerButton } = props;
+  const { confirmation, registerButton } = props;
   return (
     <Box flexDirection="column" marginTop={1}>
       {confirmation ? (
@@ -3050,15 +3142,7 @@ function Controls(props: ControlsProps) {
       ) : (
         <>
           <BarLine {...props} />
-          {props.snoozing ? (
-            <Text dimColor wrap="truncate-end">
-              ← → change the option · ↑ more · ↓ less
-            </Text>
-          ) : (
-            <Text color={flash?.color} wrap="truncate-end">
-              {flash?.text ?? ' '}
-            </Text>
-          )}
+          <UnderBar {...props} />
         </>
       )}
     </Box>
@@ -3081,9 +3165,31 @@ function BarLine(props: ControlsProps) {
         {'↑↓ choose · space or ⏎ change · a automatic retry · d delete a bot · , or esc close'}
       </Text>
     );
+  if (props.messageDraft) return <MessageLine draft={props.messageDraft} register={props.registerButton} />;
   if (props.snoozing) return <SnoozeLine snoozing={props.snoozing} register={props.registerButton} />;
   if (props.filter.editing) return <FilterLine filter={props.filter} />;
   return <ActionBar {...props} />;
+}
+
+/** The line under the bar: how to use the snooze choice, when the session reads the message, or the flash. */
+function UnderBar({ snoozing, messageDraft, flash }: ControlsProps) {
+  if (snoozing)
+    return (
+      <Text dimColor wrap="truncate-end">
+        ← → change the option · ↑ more · ↓ less
+      </Text>
+    );
+  if (messageDraft)
+    return (
+      <Text color="yellow" wrap="truncate-end">
+        {messageDraft.warning ?? ' '}
+      </Text>
+    );
+  return (
+    <Text color={flash?.color} wrap="truncate-end">
+      {flash?.text ?? ' '}
+    </Text>
+  );
 }
 
 /** The line at the bottom that waits for an answer or a text. */
@@ -3161,6 +3267,35 @@ function SnoozeLine({
       </Box>
       <Button id="snooze:ok" hotkey="⏎" label="snooze" onInput register={register} />
       <Button id="snooze:esc" hotkey="esc" label="cancel" onInput register={register} />
+    </InputBar>
+  );
+}
+
+/** The line that the user types a message in. A long text shows its end, where the cursor is. */
+function MessageLine({
+  draft,
+  register,
+}: {
+  draft: NonNullable<ControlsProps['messageDraft']>;
+  register: ControlsProps['registerButton'];
+}) {
+  return (
+    <InputBar>
+      <Box flexShrink={0} marginRight={1}>
+        <Text color={INPUT.soft}>
+          → {draft.to} · {draft.pull}:
+        </Text>
+      </Box>
+      <Box flexShrink={1}>
+        <Text color={INPUT.text} wrap="truncate-start">
+          {draft.text.replaceAll('\n', '↵')}
+        </Text>
+      </Box>
+      <Box flexShrink={0} marginRight={2}>
+        <Text backgroundColor={INPUT.text}> </Text>
+      </Box>
+      <Button id="message:send" hotkey="⏎" label="send" onInput register={register} />
+      <Button id="message:esc" hotkey="esc" label="cancel" onInput register={register} />
     </InputBar>
   );
 }

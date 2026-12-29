@@ -11,7 +11,7 @@ Each pull request takes one line. `e` or `→` unfolds it and shows its details;
                         changes    +384 −96 · 3 files
 
                         agent      ✻ Claude Code · session auth · working
-                                   ~/code/api · a sends rebase, review, fix or test
+                                   ~/code/api · a sends a message, rebase, review, fix or test
 
                         reviewers  2/3 on head · 2 reviews · last greptile 9 min ago
                                    ✎ coderabbitai  changes requested · 10 min ago

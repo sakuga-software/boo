@@ -6,7 +6,7 @@ description: How boo finds the coding agent of a pull request, its local Claude 
 ```
 ❯▾✔  ready to merge     web#921  feat(search): filter the results by date   ✻ suricarte-mb-2  ✔ 10/10 checks
                         agent      ✻ Claude Code · session suricarte-mb-2 · idle
-                                   ~/code/web · a sends rebase, review, fix or test
+                                   ~/code/web · a sends a message, rebase, review, fix or test
 ```
 
 The tool reads the agent from the pull request: its author, its head branch, the authors and the
@@ -30,7 +30,7 @@ pull request:
 | `f` | `fix`    | fix the valid review comments and the failing checks, push, and answer each one |
 | `t` | `test`   | test the change from end to end, and report what works and what fails           |
 
-The session reads the prompt after its current turn, as a message from another session named
+The session reads the prompt at its next step, as a message from another session named
 `boo`. Claude Code does not run a slash command that comes this way, so a prompt is plain text.
 The commands reach only a session on this machine: a session on another machine or in the cloud
 shows its agent, but the bar dims the commands. If the description of the pull request links a
@@ -41,6 +41,23 @@ The session records, the links and the inbox of a session are internal to Claude
 public interface. A new version of Claude Code can change them. Then the rows show no local
 session, or a command fails with an error in the bar.
 :::
+
+## Your own message
+
+`a` then `a` (`message`) opens a line where you type a message to the session of the pull request:
+
+```
+ → suricarte-mb-2 · web#921: add a test for the empty date   ⏎ send  esc cancel
+```
+
+`Enter` sends it, with no other question, and `Esc` cancels. boo puts the URL of the pull request
+before your text, because a session can work on more than one. A paste of several lines stays one
+message: `↵` shows each line end. If a send fails, `a` then `a` brings your text back.
+
+- The session gets the message as a request from another session, not as your own words. It can do
+  the work, but it does not take the message as your answer to a permission that it asks for.
+- The answer shows in the terminal of the session, not in boo. The row shows if the session works.
+- If the session waits for an answer of yours, the line says so before you send.
 
 The settings file can replace the prompt of a command, by its name. `{url}`, `{branch}` and
 `{base}` take the values of the pull request:
@@ -54,7 +71,7 @@ The settings file can replace the prompt of a command, by its name. `{url}`, `{b
 ```
 ❯▾✖  checks failing     web#924  fix(search): keep the filter   ✻ orchestra › Fix the search filter ✖
                         agent      ✻ Claude Code · session orchestra › sub-agent Fix the search filter · failed: rate limit
-                                   ~/code/web · session working · a sends rebase, review, fix or test
+                                   ~/code/web · session working · a sends a message, rebase, review, fix or test
 ```
 
 A session can give its work to sub-agents, and each sub-agent can open its own pull requests.
