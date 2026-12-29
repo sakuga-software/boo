@@ -60,6 +60,7 @@ import { agentLogins } from '@sakuga-software/boo-core/findings';
 import { extraFields } from '@sakuga-software/boo-core/policy';
 import { assess, keyOf, MERGE_STATE_WARNINGS, OVERALL_LABELS, stallOf } from '@sakuga-software/boo-core/report';
 import type { RelayChange, RelaySource, RelayState } from '@sakuga-software/boo-core/stream';
+import { matchesFilter } from './filter.js';
 import { planSync, type LeftStatus } from './sync.js';
 import {
   ACTION_MARK,
@@ -249,6 +250,16 @@ const unread = (row: Row) => Boolean(row.error || row.fetched?.stale);
 const isHidden = (row: Row, settings: Settings, revealed: boolean) =>
   Boolean(row.left) && !revealed && settings[HIDING_SETTING[row.left!]];
 
+/** The text that the filter reads: the key, the title, the branch, the state and the agent of the row. */
+function filterText(row: Row): string {
+  const label = row.summary && OVERALL_LABELS[row.summary.overall];
+  const state = row.left ?? (row.error ? 'error' : label);
+  return [keyOf(row.pr), row.pr.title, row.fetched?.branch, state, row.fetched?.agent?.id].filter(Boolean).join(' ');
+}
+
+const isShown = (row: Row, settings: Settings, revealed: boolean, filter: string) =>
+  !isHidden(row, settings, revealed) && matchesFilter(filterText(row), filter);
+
 // A review or a check in progress changes soon. The watch reads such a row at each poll, even during a CodeRabbit quota wait.
 const inProgress = (row: Row) =>
   Boolean(row.summary?.checks.pending) ||
@@ -351,6 +362,11 @@ export function App(props: AppProps) {
   // h shows the rows that the settings hide, until the next h.
   const [revealed, setRevealed] = useState(false);
   const revealedRef = useRef(false);
+  // The filter of the list, and whether the user types it now.
+  const [filter, setFilter] = useState('');
+  const filterRef = useRef('');
+  const [filterEditing, setFilterEditing] = useState(false);
+  const filterEditingRef = useRef(false);
   const [mode, setMode] = useState<Mode>('main');
   const modeRef = useRef<Mode>('main');
   // The line of the settings panel under the cursor. Undefined: the panel is closed.
@@ -892,20 +908,21 @@ export function App(props: AppProps) {
 
   const allKeys = rows?.map((row) => keyOf(row.pr)) ?? [];
   const { rows: shownRows, places } = arrange(
-    (rows ?? []).filter((row) => !isHidden(row, settings, revealed)),
+    (rows ?? []).filter((row) => isShown(row, settings, revealed, filter)),
     settings.stacks,
     settings.sort,
   );
   const keys = shownRows.map((row) => keyOf(row.pr));
   const selection = reselect(allKeys, keys, selected);
-  const hiddenCount = allKeys.length - keys.length;
+  const hiddenCount = (rows ?? []).filter((row) => isHidden(row, settings, revealed)).length;
+  const unhiddenCount = allKeys.length - hiddenCount;
 
   // Several keys can arrive in one input chunk and run with the closure of one render.
   // The handlers below read and write these refs, so each key sees what the previous key did.
   function live() {
     const all = [...rowsRef.current.values()];
     const everyKey = all.map((row) => keyOf(row.pr));
-    const shown = all.filter((row) => !isHidden(row, settingsRef.current, revealedRef.current));
+    const shown = all.filter((row) => isShown(row, settingsRef.current, revealedRef.current, filterRef.current));
     const shownKeys = arrange(shown, settingsRef.current.stacks, settingsRef.current.sort).rows.map((row) =>
       keyOf(row.pr),
     );
@@ -968,6 +985,21 @@ export function App(props: AppProps) {
     );
   }
 
+  function changeFilter(text: string, editing: boolean) {
+    filterRef.current = text;
+    setFilter(text);
+    filterEditingRef.current = editing;
+    setFilterEditing(editing);
+    select(live().key);
+  }
+
+  function typeFilterKey(char: string) {
+    if (char === '\r') changeFilter(filterRef.current.trim(), false);
+    else if (char === '\u001B') changeFilter('', false);
+    else if (char === BACKSPACE) changeFilter(filterRef.current.slice(0, -1), true);
+    else if (char >= ' ') changeFilter(filterRef.current + char, true);
+  }
+
   function cycleSort() {
     const now = settingsRef.current.sort ?? 'updated';
     const next = SORT_KEYS[(SORT_KEYS.indexOf(now) + 1) % SORT_KEYS.length]!;
@@ -1016,7 +1048,8 @@ export function App(props: AppProps) {
     setAuthors(next);
   }
 
-  const typing = () => authorsDraftRef.current !== undefined || botDraftRef.current !== undefined;
+  const typing = () =>
+    authorsDraftRef.current !== undefined || botDraftRef.current !== undefined || filterEditingRef.current;
 
   function draftBot(next: BotDraft | undefined) {
     botDraftRef.current = next;
@@ -1095,7 +1128,9 @@ export function App(props: AppProps) {
 
   // An arrow or the mouse wheel moves the selection. In the authors line, it must not type a letter.
   function step(direction: 'k' | 'j') {
-    if (confirmationRef.current || typing()) return;
+    if (confirmationRef.current) return;
+    if (filterEditingRef.current) return move(direction === 'k' ? -1 : 1);
+    if (typing()) return;
     typeKey(direction);
   }
 
@@ -1323,6 +1358,7 @@ export function App(props: AppProps) {
     }
     if (panelRef.current !== undefined) return;
     if (id === 'h') return toggleHidden();
+    if (id === '/' && modeRef.current === 'main') return changeFilter(filterRef.current, true);
     if (id === 'unfold' || (id === 'e' && modeRef.current === 'main')) return unfold();
     if (id === 'r' && modeRef.current === 'main') return refreshAll();
     if (id === 's' && modeRef.current === 'main') return cycleSort();
@@ -1367,11 +1403,13 @@ export function App(props: AppProps) {
       return;
     }
     if (panelRef.current !== undefined) return typePanelKey(char);
+    if (filterEditingRef.current) return typeFilterKey(char);
     if (char === 'k') move(-1);
     else if (char === 'j') move(1);
     else if (char === '\r') press('o');
     else if (char === 'q') exit();
     else if (char === ' ') switchMode(modeRef.current === 'main' ? 'bots' : parentOf(modeRef.current));
+    else if (char === '\u001B' && modeRef.current === 'main' && filterRef.current) changeFilter('', false);
     else if (char === '\u001B') switchMode('main');
     else press(char);
   }
@@ -1559,11 +1597,14 @@ export function App(props: AppProps) {
       {rows && rows.length > 0 && panel === undefined && (
         <Box flexDirection="column" marginTop={1}>
           {options.interactive && <Text dimColor>{range.start > 0 ? `  ↑ ${range.start} more` : ' '}</Text>}
-          {shownRows.length === 0 && (
-            <Text dimColor>
-              All {rows.length} pull requests are hidden. Press h to show them, or , to change the settings.
-            </Text>
-          )}
+          {shownRows.length === 0 &&
+            (filter && unhiddenCount > 0 ? (
+              <Text dimColor>No pull request matches "{filter}". Press esc to clear the filter.</Text>
+            ) : (
+              <Text dimColor>
+                All {rows.length} pull requests are hidden. Press h to show them, or , to change the settings.
+              </Text>
+            ))}
           {shownRows.slice(range.start, range.end).map((row) => (
             <RowView
               key={keyOf(row.pr)}
@@ -1611,6 +1652,7 @@ export function App(props: AppProps) {
           disabledCommands={options.dryRun}
           revealed={revealed}
           hiddenCount={hiddenCount}
+          filter={{ text: filter, editing: filterEditing, shown: keys.length, total: unhiddenCount }}
           sort={settings.sort ?? 'updated'}
           mode={mode}
           panelOpen={panel !== undefined}
@@ -2546,6 +2588,8 @@ interface ControlsProps {
   disabledCommands: boolean;
   revealed: boolean;
   hiddenCount: number;
+  /** The filter of the list, the rows that it keeps, and the rows that it reads. */
+  filter: { text: string; editing: boolean; shown: number; total: number };
   /** The order of the list. */
   sort: SortKey;
   mode: Mode;
@@ -2606,6 +2650,7 @@ function ActionBar({
   disabledCommands,
   revealed,
   hiddenCount,
+  filter,
   sort,
   mode,
   short: shortMain,
@@ -2675,6 +2720,13 @@ function ActionBar({
         .map((action) => button(action, disabledCommands))}
       <Button id="r" hotkey="r" label="refresh" short={short} register={registerButton} />
       <Button id="h" hotkey="h" label={hiddenLabel(revealed, hiddenCount)} short={short} register={registerButton} />
+      <Button
+        id="/"
+        hotkey="/"
+        label={filter.text ? `${filter.text} · ${filter.shown}/${filter.total}` : 'filter'}
+        short={short && !filter.text}
+        register={registerButton}
+      />
       <Button id="s" hotkey="s" label={`sort: ${SORT_LABELS[sort]}`} short={short} register={registerButton} />
       <Button id="bots" hotkey="b" label="bots" short={short} register={registerButton} />
       <Button
@@ -2715,7 +2767,7 @@ function Question({ confirmation }: { confirmation: Confirmation }) {
 }
 
 function Controls(props: ControlsProps) {
-  const { confirmation, flash, registerButton, panelOpen, editing } = props;
+  const { confirmation, flash, registerButton } = props;
   return (
     <Box flexDirection="column" marginTop={1}>
       {confirmation ? (
@@ -2737,19 +2789,43 @@ function Controls(props: ControlsProps) {
         </>
       ) : (
         <>
-          {panelOpen ? (
-            <Text dimColor wrap="truncate-end">
-              {editing ?? '↑↓ choose · space or ⏎ change · a automatic retry · d delete a bot · , or esc close'}
-            </Text>
-          ) : (
-            <ActionBar {...props} />
-          )}
+          <BarLine {...props} />
           <Text color={flash?.color} wrap="truncate-end">
             {flash?.text ?? ' '}
           </Text>
         </>
       )}
     </Box>
+  );
+}
+
+/** The line above the flash: the hint of the settings panel, the filter that the user types, or the action bar. */
+function BarLine(props: ControlsProps) {
+  if (props.panelOpen)
+    return (
+      <Text dimColor wrap="truncate-end">
+        {props.editing ?? '↑↓ choose · space or ⏎ change · a automatic retry · d delete a bot · , or esc close'}
+      </Text>
+    );
+  if (props.filter.editing) return <FilterLine filter={props.filter} />;
+  return <ActionBar {...props} />;
+}
+
+/** The line that the user types the filter in, with the count of the rows that it keeps. */
+function FilterLine({ filter }: { filter: ControlsProps['filter'] }) {
+  return (
+    <Text wrap="truncate-end">
+      <Text color={BRAND} bold>
+        /{' '}
+      </Text>
+      {filter.text}
+      <Text inverse> </Text>
+      <Text dimColor>
+        {'  '}
+        {filter.shown}/{filter.total} · words of the title, repo#number, branch, state or agent · ↑↓ select · ⏎ keep ·
+        esc clear
+      </Text>
+    </Text>
   );
 }
 

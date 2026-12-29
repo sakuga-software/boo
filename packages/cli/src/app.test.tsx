@@ -197,6 +197,54 @@ test('s sorts the list by name, repository, status and creation, then by update 
   );
 });
 
+test('/ filters the list as the user types, enter keeps the filter, and esc clears it', async (t) => {
+  const { gitHub } = fakeGitHub(
+    new Map([
+      [1, approved()],
+      [2, snapshot({ checks: [{ name: 'test', state: 'failure' }] })],
+      [3, snapshot()],
+    ]),
+  );
+  const app = start(gitHub);
+  t.after(() => app.unmount());
+  const rowsOf = () => [...(app.lastFrame() ?? '').matchAll(/web#(\d)/g)].map((match) => match[1]).join('');
+  await frameWith(app, 'checks failing');
+  await press(app, '/', 'm', '\u007F', 'f', 'a', 'i', 'l');
+  await frameWith(app, '/ fail');
+  assert.doesNotMatch(app.lastFrame() ?? '', /Merge acme/);
+  assert.equal(rowsOf(), '2');
+  assert.match(app.lastFrame() ?? '', /1\/3 · words of the title/);
+  await press(app, '\r');
+  await frameWith(app, 'fail · 1/3');
+  assert.equal(rowsOf(), '2');
+  await press(app, '/', ' ', '3');
+  await frameWith(app, '0/3');
+  assert.match(app.lastFrame() ?? '', /No pull request matches "fail 3"/);
+  await press(
+    app,
+    '\u007F',
+    '\u007F',
+    '\u007F',
+    '\u007F',
+    '\u007F',
+    '\u007F',
+    'c',
+    'h',
+    'a',
+    'n',
+    'g',
+    'e',
+    ' ',
+    '3',
+    '\r',
+  );
+  await frameWith(app, 'change 3 · 1/3');
+  assert.equal(rowsOf(), '3');
+  app.stdin.write('\u001B');
+  await frameWith(app, '/ filter');
+  assert.equal(rowsOf(), '123');
+});
+
 test('e unfolds the selected row with its failing checks, and e again folds it', async (t) => {
   const { gitHub } = fakeGitHub(new Map([[1, snapshot({ checks: [{ name: 'Migrations', state: 'failure' }] })]]));
   const app = start(gitHub);
