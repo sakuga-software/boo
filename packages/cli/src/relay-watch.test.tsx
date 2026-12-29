@@ -51,6 +51,7 @@ function countingGitHub(listed: number[], patchOf: (number: number) => Partial<P
     },
     requestReview: async () => 'https://github.com/acme/web/pull/1#comment',
     openInBrowser: async () => {},
+    mergeMethods: async () => ['squash'],
     mergePullRequest: async () => {},
   };
   return { gitHub, reads, ages, lists: () => lists, readsOf: (number: number) => reads.get(number) ?? 0 };

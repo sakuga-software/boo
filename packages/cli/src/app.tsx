@@ -121,7 +121,7 @@ interface Row {
 
 export type GitHub = Pick<
   typeof github,
-  'listPullRequests' | 'fetchPullRequest' | 'requestReview' | 'openInBrowser' | 'mergePullRequest'
+  'listPullRequests' | 'fetchPullRequest' | 'requestReview' | 'openInBrowser' | 'mergeMethods' | 'mergePullRequest'
 > &
   Partial<Pick<typeof github, 'readRateLimit' | 'claimPost' | 'releasePost' | 'viewerLogin' | 'probePullRequests'>>;
 
@@ -171,6 +171,8 @@ const REPOST_GUARD_MS = 15 * 60_000;
 // The poll interval and the cache age while less than 20 % of the GraphQL points remain.
 const SLOW_POLL_MS = 5 * 60_000;
 const BRAND = '#8B5CF6';
+/** The colors of the line that waits for an answer or a text. Each text has at least 6:1 on the background. */
+const INPUT = { background: '#5B21B6', text: '#FFFFFF', soft: '#DDD6FE', key: '#FDE68A' };
 // The color of Claude Code in its own terminal theme.
 const CLAUDE = '#D77757';
 const isReviewRequest = (request: Request) => request.command === 'review' || request.command === 'full review';
@@ -343,6 +345,15 @@ interface Confirmation {
   prompt?: string;
 }
 
+/** The merge methods of the repository, and the one that the merge uses. */
+interface MergeChoice {
+  /** Undefined while boo reads them. */
+  methods?: readonly github.MergeMethod[];
+  index: number;
+  /** boo could not read the methods: the merge reads them again and takes the first one. */
+  failed?: boolean;
+}
+
 interface PostControls {
   post(pr: PullRequest, request: Request): Promise<void>;
   /** `fresh`: read GitHub, not the cache that other runs share. */
@@ -400,6 +411,8 @@ export function App(props: AppProps) {
   const filterRef = useRef('');
   const [filterEditing, setFilterEditing] = useState(false);
   const filterEditingRef = useRef(false);
+  const [mergeChoice, setMergeChoice] = useState<MergeChoice>({ index: 0 });
+  const mergeChoiceRef = useRef<MergeChoice>({ index: 0 });
   // The pull request whose snooze the user chooses, with the choice of now.
   const [snoozing, setSnoozing] = useState<Snoozing>();
   const snoozingRef = useRef<Snoozing>(undefined);
@@ -1348,6 +1361,17 @@ export function App(props: AppProps) {
     return true;
   }
 
+  function chooseMethod(choice: MergeChoice) {
+    mergeChoiceRef.current = choice;
+    setMergeChoice(choice);
+  }
+
+  function moveMethod(step: 1 | -1) {
+    const choice = mergeChoiceRef.current;
+    const last = (choice.methods?.length ?? 0) - 1;
+    if (last > 0) chooseMethod({ ...choice, index: Math.min(last, Math.max(0, choice.index + step)) });
+  }
+
   function request(action: Action, key = live().key) {
     const row = key ? rowsRef.current.get(key) : undefined;
     if (!row || !key) return;
@@ -1368,7 +1392,16 @@ export function App(props: AppProps) {
         return;
       }
       setFlash(undefined);
+      chooseMethod({ index: 0 });
       confirm({ key, action, warning: mergeWarning(row), head });
+      const asked = confirmationRef.current;
+      const update = (choice: MergeChoice) => {
+        if (confirmationRef.current === asked) chooseMethod(choice);
+      };
+      gitHub.mergeMethods(row.pr.repo).then(
+        (methods) => update({ methods, index: 0 }),
+        () => update({ index: 0, failed: true }),
+      );
       return;
     }
     if (action.openSession) {
@@ -1437,9 +1470,11 @@ export function App(props: AppProps) {
       const head = pending.head;
       if (!head || merging.current.has(pending.key)) return;
       merging.current.add(pending.key);
-      setFlash({ text: `Merging ${pending.key}…`, color: 'blue' });
+      const { methods, index } = mergeChoiceRef.current;
+      const method = methods?.[index];
+      setFlash({ text: `Merging ${pending.key}${method ? ` (${method})` : ''}…`, color: 'blue' });
       gitHub
-        .mergePullRequest(row.pr, head)
+        .mergePullRequest(row.pr, head, method)
         .then(
           async () => {
             // With a merge queue or auto-merge, gh succeeds but the pull request stays open for a while.
@@ -1470,6 +1505,12 @@ export function App(props: AppProps) {
 
   function press(id: string) {
     if (id === 'yes' || id === 'no') return answer(id === 'yes');
+    if (confirmationRef.current?.action.merge && id.startsWith('method:')) {
+      const choice = mergeChoiceRef.current;
+      const index = choice.methods?.findIndex((method) => id === `method:${method}`) ?? -1;
+      if (index >= 0) chooseMethod({ ...choice, index });
+      return;
+    }
     if (confirmationRef.current) return;
     if (id === 'setting:authors') {
       if (botDraftRef.current !== undefined) return;
@@ -1570,6 +1611,10 @@ export function App(props: AppProps) {
       if (isMouseFragment(input) || isLateReply.current(input)) return;
       // The raw stdin listener handles a lone "m": only the mouse parser knows if it ends a split report.
       if (input === 'm') return;
+      if (confirmationRef.current?.action.merge) {
+        if (key.leftArrow || key.upArrow) return moveMethod(-1);
+        if (key.rightArrow || key.downArrow) return moveMethod(1);
+      }
       if (key.upArrow) return step('k');
       if (key.downArrow) return step('j');
       if (typing()) {
@@ -1809,6 +1854,7 @@ export function App(props: AppProps) {
       {options.interactive && (
         <Controls
           confirmation={confirmation}
+          mergeChoice={mergeChoice}
           flash={flash}
           registerButton={registerButton}
           disabledCommands={options.dryRun}
@@ -2769,6 +2815,7 @@ function Footer({ rows, snoozed, triggered, done, listError, options, short }: F
 }
 
 interface ControlsProps {
+  mergeChoice: MergeChoice;
   confirmation?: Confirmation;
   flash?: { text: string; color: string };
   registerButton: (id: string) => (node: DOMElement | null) => void;
@@ -2810,18 +2857,23 @@ interface ButtonProps {
   label: string;
   dim?: boolean | undefined;
   short?: boolean | undefined;
+  /** The button is on the line that waits for an answer, which has its own colors. */
+  onInput?: boolean | undefined;
   register: ControlsProps['registerButton'];
 }
 
-function Button({ id, hotkey, label, dim, short, register }: ButtonProps) {
+function Button({ id, hotkey, label, dim, short, onInput, register }: ButtonProps) {
+  const hotkeyColor = onInput ? INPUT.key : BRAND;
   return (
     <Box ref={register(id)} marginRight={short ? 1 : 2} flexShrink={0}>
       {/* The end of bold also ends dim, so the label sets dim on its own. */}
       <Text>
-        <Text color={dim ? undefined : BRAND} dimColor={dim} bold>
+        <Text color={dim ? undefined : hotkeyColor} dimColor={dim} bold>
           {hotkey}
         </Text>
-        <Text dimColor={dim}>{short ? '' : ` ${label}`}</Text>
+        <Text color={onInput ? INPUT.text : undefined} dimColor={dim}>
+          {short ? '' : ` ${label}`}
+        </Text>
       </Text>
     </Box>
   );
@@ -2972,13 +3024,14 @@ function Controls(props: ControlsProps) {
     <Box flexDirection="column" marginTop={1}>
       {confirmation ? (
         <>
-          <Box>
-            <Text wrap="truncate-end">
+          <InputBar>
+            <Text color={INPUT.text} wrap="truncate-middle">
               <Question confirmation={confirmation} />
             </Text>
-            <Button id="yes" hotkey="y / ⏎" label="yes" register={registerButton} />
-            <Button id="no" hotkey="n / esc" label="no" register={registerButton} />
-          </Box>
+            {confirmation.action.merge && <MergeMethods choice={props.mergeChoice} register={registerButton} />}
+            <Button id="yes" hotkey="y / ⏎" label="yes" onInput register={registerButton} />
+            <Button id="no" hotkey="n / esc" label="no" onInput register={registerButton} />
+          </InputBar>
           {/* The prompt wraps: the user confirms the complete text that the session gets. */}
           {confirmation.warning || !confirmation.prompt ? (
             <Text color="yellow" wrap="truncate-end">
@@ -3007,15 +3060,68 @@ function Controls(props: ControlsProps) {
 
 /** The line above the flash: the hint of the settings panel, the filter that the user types, or the action bar. */
 function BarLine(props: ControlsProps) {
+  if (props.panelOpen && props.editing)
+    return (
+      <InputBar>
+        <Text color={INPUT.text} wrap="truncate-end">
+          {props.editing}
+        </Text>
+      </InputBar>
+    );
   if (props.panelOpen)
     return (
       <Text dimColor wrap="truncate-end">
-        {props.editing ?? '↑↓ choose · space or ⏎ change · a automatic retry · d delete a bot · , or esc close'}
+        {'↑↓ choose · space or ⏎ change · a automatic retry · d delete a bot · , or esc close'}
       </Text>
     );
   if (props.snoozing) return <SnoozeLine snoozing={props.snoozing} register={props.registerButton} />;
   if (props.filter.editing) return <FilterLine filter={props.filter} />;
   return <ActionBar {...props} />;
+}
+
+/** The line at the bottom that waits for an answer or a text. */
+function InputBar({ children }: { children: ReactNode }) {
+  return (
+    <Box height={1} overflow="hidden" paddingX={1} backgroundColor={INPUT.background}>
+      {children}
+    </Box>
+  );
+}
+
+/** One option of an input line. The current one has the colors of the line reversed. */
+function Option(props: { id: string; label: string; current: boolean; register: ControlsProps['registerButton'] }) {
+  const { id, label, current, register } = props;
+  return (
+    <Box ref={register(id)} flexShrink={0} marginRight={1}>
+      <Text
+        color={current ? INPUT.background : INPUT.soft}
+        backgroundColor={current ? INPUT.text : INPUT.background}
+        bold={current}
+      >
+        {` ${label} `}
+      </Text>
+    </Box>
+  );
+}
+
+function MergeMethods({ choice, register }: { choice: MergeChoice; register: ControlsProps['registerButton'] }) {
+  const { methods, index, failed } = choice;
+  if (!methods || methods.length === 0) {
+    const reading = failed ? 'method not read' : 'reading the method…';
+    return (
+      <Box flexShrink={0} marginRight={2}>
+        <Text color={INPUT.soft}>{methods ? 'no method allowed' : reading}</Text>
+      </Box>
+    );
+  }
+  return (
+    <Box flexShrink={0} marginRight={1}>
+      {methods.length > 1 && <Text color={INPUT.key}>←→ </Text>}
+      {methods.map((method, place) => (
+        <Option key={method} id={`method:${method}`} label={method} current={place === index} register={register} />
+      ))}
+    </Box>
+  );
 }
 
 /** The line with the options of a snooze and the time that the current one gives. */
@@ -3028,41 +3134,47 @@ function SnoozeLine({
 }) {
   const { name, draft, until } = snoozing;
   return (
-    <Box height={1} overflow="hidden">
+    <InputBar>
       <Box flexShrink={1} marginRight={2}>
-        <Text wrap="truncate-end">Snooze {name}</Text>
+        <Text color={INPUT.text} wrap="truncate-end">
+          Snooze {name}
+        </Text>
       </Box>
       {SNOOZE_OPTIONS.map(({ id, label }, index) => (
-        <Box key={id} ref={register(`snooze:${id}`)} flexShrink={0} marginRight={1}>
-          <Text inverse={index === draft.option} dimColor={index !== draft.option}>
-            {` ${label(draft.amounts[index]!)} `}
-          </Text>
-        </Box>
+        <Option
+          key={id}
+          id={`snooze:${id}`}
+          label={label(draft.amounts[index]!)}
+          current={index === draft.option}
+          register={register}
+        />
       ))}
       <Box flexShrink={0} marginX={1}>
-        <Text color="blue">⏾ {until}</Text>
+        <Text color={INPUT.text}>⏾ {until}</Text>
       </Box>
-      <Button id="snooze:ok" hotkey="⏎" label="snooze" register={register} />
-      <Button id="snooze:esc" hotkey="esc" label="cancel" register={register} />
-    </Box>
+      <Button id="snooze:ok" hotkey="⏎" label="snooze" onInput register={register} />
+      <Button id="snooze:esc" hotkey="esc" label="cancel" onInput register={register} />
+    </InputBar>
   );
 }
 
 /** The line that the user types the filter in, with the count of the rows that it keeps. */
 function FilterLine({ filter }: { filter: ControlsProps['filter'] }) {
   return (
-    <Text wrap="truncate-end">
-      <Text color={BRAND} bold>
-        /{' '}
+    <InputBar>
+      <Text color={INPUT.text} wrap="truncate-end">
+        <Text color={INPUT.key} bold>
+          /{' '}
+        </Text>
+        {filter.text}
+        <Text backgroundColor={INPUT.text}> </Text>
+        <Text color={INPUT.soft}>
+          {'  '}
+          {filter.shown}/{filter.total} · words of the title, repo#number, branch, state or agent · ↑↓ select · ⏎ keep ·
+          esc clear
+        </Text>
       </Text>
-      {filter.text}
-      <Text inverse> </Text>
-      <Text dimColor>
-        {'  '}
-        {filter.shown}/{filter.total} · words of the title, repo#number, branch, state or agent · ↑↓ select · ⏎ keep ·
-        esc clear
-      </Text>
-    </Text>
+    </InputBar>
   );
 }
 

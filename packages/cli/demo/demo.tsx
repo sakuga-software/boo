@@ -198,6 +198,9 @@ const fakeGitHub: GitHub = {
     return `${target.url}#issuecomment-${1234567890 + target.number}`;
   },
   async openInBrowser() {},
+  async mergeMethods() {
+    return ['squash', 'merge', 'rebase'];
+  },
   async mergePullRequest(target) {
     await sleep(900);
     mergedByHand.add(target.number);
