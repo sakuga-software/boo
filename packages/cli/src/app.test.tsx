@@ -6,7 +6,6 @@ import { App, type GitHub } from './app.js';
 import type { PullRequest, PullRequestSnapshot } from './github.js';
 import type { LocalSession, Owner } from './sessions.js';
 import { DEFAULT_SETTINGS, type Settings } from './settings.js';
-import { HOLD_MS } from './snooze.js';
 
 const now = Date.now();
 const ago = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
@@ -316,7 +315,7 @@ function startSnooze(settings: Settings = DEFAULT_SETTINGS) {
   return { app, saved, order, minutesLeft };
 }
 
-test('a short z hides the pull request for 1 h, h shows it with its time, and z wakes it', async (t) => {
+test('z hides the pull request for 1 h, h shows it with its time, and z wakes it', async (t) => {
   const { app, order, minutesLeft, saved } = startSnooze();
   t.after(() => app.unmount());
   await frameWith(app, '3 awaiting');
@@ -330,28 +329,34 @@ test('a short z hides the pull request for 1 h, h shows it with its time, and z 
   await press(app, 'h', 'k', 'k');
   await frameWith(app, '⏾ ');
   assert.equal(order(), '123');
-  await sleep(HOLD_MS);
   await press(app, 'z');
   await frameWith(app, 'acme/web#1 is not snoozed.');
   assert.equal(saved.at(-1)?.snoozed, undefined);
 });
 
-test('a long z asks for the time of the same pull request, and esc puts the earlier state back', async (t) => {
-  const { app, order, minutesLeft } = startSnooze();
+test('ctrl+z chooses the snooze: ← → change the option, ↑ ↓ the amount, enter snoozes and esc cancels', async (t) => {
+  const { app, order, minutesLeft, saved } = startSnooze();
   t.after(() => app.unmount());
+  const [ctrlZ, up, down, right, left] = ['\u001A', '\u001B[A', '\u001B[B', '\u001B[C', '\u001B[D'];
   await frameWith(app, '3 awaiting');
-  await press(app, 'z', 'z', 'z', 'z');
-  await frameWith(app, 'Snooze acme/web#1  1 30 min  2 1 h  3 4 h  4 tomorrow  5 Monday  esc cancel');
-  await press(app, '3');
-  await frameWith(app, 'z snooze');
-  assert.equal(minutesLeft('acme/web#1'), 240);
+  await press(app, ctrlZ!);
+  await frameWith(app, 'Snooze web#1   30 min   1 h   tomorrow   Monday');
+  assert.match(app.lastFrame() ?? '', /⏎ snooze {2}esc cancel/);
+  await press(app, up!, up!, up!, down!, 'z', 'q');
+  await frameWith(app, ' 3 h ');
+  assert.equal(order(), '123');
+  await press(app, '\r');
+  await frameWith(app, 'Snoozed acme/web#1 until');
+  assert.equal(minutesLeft('acme/web#1'), 180);
   assert.equal(order(), '23');
-  await press(app, 'zzz');
-  await frameWith(app, 'Snooze acme/web#2');
+  const count = saved.length;
+  await press(app, ctrlZ!, left!, up!);
+  await frameWith(app, 'Snooze web#2   35 min ');
   app.stdin.write('\u001B');
-  await frameWith(app, 'acme/web#2 is not snoozed.');
-  assert.equal(order(), '23');
-  assert.equal(minutesLeft('acme/web#1'), 240);
+  await frameWith(app, 'z snooze');
+  assert.equal(saved.length, count);
+  await press(app, ctrlZ!, right!, up!);
+  await frameWith(app, ' in 2 days ');
 });
 
 test('a snoozed pull request comes back at its time', async (t) => {

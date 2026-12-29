@@ -61,7 +61,16 @@ import { extraFields } from '@sakuga-software/boo-core/policy';
 import { assess, keyOf, MERGE_STATE_WARNINGS, OVERALL_LABELS, stallOf } from '@sakuga-software/boo-core/report';
 import type { RelayChange, RelaySource, RelayState } from '@sakuga-software/boo-core/stream';
 import { matchesFilter } from './filter.js';
-import { DEFAULT_SNOOZE, formatUntil, HOLD_MS, SNOOZE_CHOICES, snoozedUntil } from './snooze.js';
+import {
+  changeAmount,
+  changeOption,
+  formatUntil,
+  newSnooze,
+  SNOOZE_OPTIONS,
+  snoozedUntil,
+  snoozeEnd,
+  type SnoozeDraft,
+} from './snooze.js';
 import { planSync, type LeftStatus } from './sync.js';
 import {
   ACTION_MARK,
@@ -270,9 +279,8 @@ const isHidden = (row: Row, settings: Settings, revealed: boolean, now: Date) =>
   !revealed && (isSnoozed(row, settings, now) || Boolean(row.left && settings[HIDING_SETTING[row.left]]));
 
 interface Snoozing {
-  key: string;
-  /** The end of the snooze before the press, or undefined if there was none. */
-  previous: string | undefined;
+  pr: PullRequest;
+  draft: SnoozeDraft;
 }
 
 /** The text that the filter reads: the key, the title, the branch, the state and the agent of the row. */
@@ -392,10 +400,9 @@ export function App(props: AppProps) {
   const filterRef = useRef('');
   const [filterEditing, setFilterEditing] = useState(false);
   const filterEditingRef = useRef(false);
-  // The pull request whose snooze the user chooses, with the snooze that Esc puts back.
+  // The pull request whose snooze the user chooses, with the choice of now.
   const [snoozing, setSnoozing] = useState<Snoozing>();
   const snoozingRef = useRef<Snoozing>(undefined);
-  const lastSnooze = useRef<Snoozing & { at: number }>(undefined);
   const [mode, setMode] = useState<Mode>('main');
   const modeRef = useRef<Mode>('main');
   // The line of the settings panel under the cursor. Undefined: the panel is closed.
@@ -1099,34 +1106,46 @@ export function App(props: AppProps) {
     select(until ? live().key : key);
     const at = new Date();
     setFlash({
-      text: until ? `Snoozed ${key} until ${formatUntil(new Date(until), at)}.` : `${key} is not snoozed.`,
+      text: until
+        ? `Snoozed ${key} until ${formatUntil(new Date(until), at)}. Ctrl+Z chooses the time.`
+        : `${key} is not snoozed.`,
       color: 'gray',
     });
   }
 
-  /** A short press snoozes, or ends the snooze. A long press opens the choice of the time for the same pull request. */
-  function pressSnooze() {
-    const at = Date.now();
-    const last = lastSnooze.current;
-    lastSnooze.current = undefined;
-    if (last && at - last.at < HOLD_MS) return chooseSnooze({ key: last.key, previous: last.previous });
+  /** The selected pull request, if a snooze can hide it. */
+  function snoozable(): PullRequest | undefined {
     const key = live().key;
     const row = key && rowsRef.current.get(key);
-    if (!key || !row) return;
-    if (row.left === 'merged' || row.left === 'closed')
-      return setFlash({ text: `Cannot snooze ${key}: it is ${row.left}.`, color: 'yellow' });
-    const now = new Date(at);
-    const previous = snoozedUntil(settingsRef.current.snoozed, key, now)?.toISOString();
-    setSnooze(key, previous ? undefined : DEFAULT_SNOOZE.until(now).toISOString());
-    lastSnooze.current = { key, previous, at };
+    if (!key || !row) return undefined;
+    if (row.left !== 'merged' && row.left !== 'closed') return row.pr;
+    setFlash({ text: `Cannot snooze ${key}: it is ${row.left}.`, color: 'yellow' });
+    return undefined;
+  }
+
+  function toggleSnooze() {
+    const pr = snoozable();
+    if (!pr) return;
+    const at = new Date();
+    const asleep = snoozedUntil(settingsRef.current.snoozed, keyOf(pr), at);
+    setSnooze(keyOf(pr), asleep ? undefined : snoozeEnd(newSnooze(), at).toISOString());
+  }
+
+  function openSnooze() {
+    const pr = snoozable();
+    if (pr) chooseSnooze({ pr, draft: newSnooze() });
+  }
+
+  function changeSnooze(change: (draft: SnoozeDraft) => SnoozeDraft) {
+    const { pr, draft } = snoozingRef.current!;
+    chooseSnooze({ pr, draft: change(draft) });
   }
 
   function typeSnoozeKey(char: string) {
-    const { key, previous } = snoozingRef.current!;
-    const choice = char === '\r' ? DEFAULT_SNOOZE : SNOOZE_CHOICES.find((candidate) => candidate.key === char);
-    if (!choice && char !== '\u001B') return;
+    const { pr, draft } = snoozingRef.current!;
+    if (char !== '\r' && char !== '\u001B') return;
     chooseSnooze(undefined);
-    setSnooze(key, choice ? choice.until(new Date()).toISOString() : previous);
+    if (char === '\r') setSnooze(keyOf(pr), snoozeEnd(draft, new Date()).toISOString());
   }
 
   function toggleSetting(key: SettingKey) {
@@ -1249,6 +1268,7 @@ export function App(props: AppProps) {
   // An arrow or the mouse wheel moves the selection. In the authors line, it must not type a letter.
   function step(direction: 'k' | 'j') {
     if (confirmationRef.current) return;
+    if (snoozingRef.current) return changeSnooze((draft) => changeAmount(draft, direction === 'k' ? 1 : -1));
     if (filterEditingRef.current) return move(direction === 'k' ? -1 : 1);
     if (typing()) return;
     typeKey(direction);
@@ -1476,8 +1496,11 @@ export function App(props: AppProps) {
       openPanel(SETTINGS.findIndex((setting) => setting.key === key));
       return toggleSetting(key);
     }
-    if (id.startsWith('snooze:')) {
-      if (snoozingRef.current) typeSnoozeKey(id === 'snooze:esc' ? '\u001B' : id.slice('snooze:'.length));
+    if (snoozingRef.current) {
+      if (id === 'snooze:ok') return typeSnoozeKey('\r');
+      if (id === 'snooze:esc') return typeSnoozeKey('\u001B');
+      const option = SNOOZE_OPTIONS.findIndex((candidate) => id === `snooze:${candidate.id}`);
+      if (option >= 0) changeSnooze((draft) => ({ ...draft, option }));
       return;
     }
     if (panelRef.current !== undefined) return;
@@ -1487,7 +1510,8 @@ export function App(props: AppProps) {
     if (id === 'r' && modeRef.current === 'main') return refreshAll();
     if (id === 's' && modeRef.current === 'main') return cycleSort();
     if (id === 'p' && modeRef.current === 'main') return togglePin();
-    if (id === 'z' && modeRef.current === 'main') return pressSnooze();
+    if (id === 'z' && modeRef.current === 'main') return toggleSnooze();
+    if (id === 'ctrl+z' && modeRef.current === 'main') return openSnooze();
     if (id === ',') return openPanel(0);
     if (id === 'bots' || (id === 'b' && modeRef.current === 'main')) return switchMode('bots');
     if (id === 'agent' || (id === 'a' && modeRef.current === 'main')) return switchMode('agent');
@@ -1529,7 +1553,6 @@ export function App(props: AppProps) {
       return;
     }
     if (snoozingRef.current) return typeSnoozeKey(char);
-    if (char !== 'z') lastSnooze.current = undefined;
     if (panelRef.current !== undefined) return typePanelKey(char);
     if (filterEditingRef.current) return typeFilterKey(char);
     if (char === 'k') move(-1);
@@ -1553,6 +1576,9 @@ export function App(props: AppProps) {
         if (key.backspace || key.delete) return typeKey(BACKSPACE);
         if (key.ctrl || key.meta || key.tab) return;
       }
+      if (snoozingRef.current && (key.leftArrow || key.rightArrow))
+        return changeSnooze((draft) => changeOption(draft, key.rightArrow ? 1 : -1));
+      if (key.ctrl && input === 'z') return press('ctrl+z');
       // → shows the details of the selected row. ← hides them, or goes back one level in a menu.
       const free = !confirmationRef.current && !snoozingRef.current && panelRef.current === undefined;
       if (key.rightArrow) return free ? unfold(undefined, true) : undefined;
@@ -1594,7 +1620,6 @@ export function App(props: AppProps) {
   // A click selects a row. A click on the selected row shows or hides its details.
   function click(key: string) {
     if (confirmationRef.current || snoozingRef.current || panelRef.current !== undefined) return;
-    lastSnooze.current = undefined;
     if (key === live().key) unfold(key);
     else select(key);
   }
@@ -1793,7 +1818,13 @@ export function App(props: AppProps) {
           sort={settings.sort ?? 'updated'}
           pinnedSelection={Boolean(selection && settings.pinned?.includes(selection))}
           snoozedSelection={Boolean(selectedRow && isSnoozed(selectedRow, settings, listTime))}
-          snoozing={snoozing?.key}
+          snoozing={
+            snoozing && {
+              name: `${shortName(snoozing.pr, options)}#${snoozing.pr.number}`,
+              draft: snoozing.draft,
+              until: formatUntil(snoozeEnd(snoozing.draft, clock), clock),
+            }
+          }
           mode={mode}
           panelOpen={panel !== undefined}
           editing={editingHint(authorsDraft, botDraft)}
@@ -2752,8 +2783,8 @@ interface ControlsProps {
   pinnedSelection: boolean;
   /** The selected pull request is snoozed. */
   snoozedSelection: boolean;
-  /** The pull request whose snooze the user chooses. */
-  snoozing: string | undefined;
+  /** The pull request whose snooze the user chooses, with the choice and its end. */
+  snoozing: { name: string; draft: SnoozeDraft; until: string } | undefined;
   /** Show only the key of the buttons that never change. */
   tight: boolean;
   mode: Mode;
@@ -2959,9 +2990,15 @@ function Controls(props: ControlsProps) {
       ) : (
         <>
           <BarLine {...props} />
-          <Text color={flash?.color} wrap="truncate-end">
-            {flash?.text ?? ' '}
-          </Text>
+          {props.snoozing ? (
+            <Text dimColor wrap="truncate-end">
+              ← → change the option · ↑ more · ↓ less
+            </Text>
+          ) : (
+            <Text color={flash?.color} wrap="truncate-end">
+              {flash?.text ?? ' '}
+            </Text>
+          )}
         </>
       )}
     </Box>
@@ -2976,21 +3013,36 @@ function BarLine(props: ControlsProps) {
         {props.editing ?? '↑↓ choose · space or ⏎ change · a automatic retry · d delete a bot · , or esc close'}
       </Text>
     );
-  if (props.snoozing) return <SnoozeLine pull={props.snoozing} register={props.registerButton} />;
+  if (props.snoozing) return <SnoozeLine snoozing={props.snoozing} register={props.registerButton} />;
   if (props.filter.editing) return <FilterLine filter={props.filter} />;
   return <ActionBar {...props} />;
 }
 
-/** The line with the times of a snooze, after a long press. */
-function SnoozeLine({ pull, register }: { pull: string; register: ControlsProps['registerButton'] }) {
+/** The line with the options of a snooze and the time that the current one gives. */
+function SnoozeLine({
+  snoozing,
+  register,
+}: {
+  snoozing: NonNullable<ControlsProps['snoozing']>;
+  register: ControlsProps['registerButton'];
+}) {
+  const { name, draft, until } = snoozing;
   return (
     <Box height={1} overflow="hidden">
       <Box flexShrink={1} marginRight={2}>
-        <Text wrap="truncate-end">Snooze {pull}</Text>
+        <Text wrap="truncate-end">Snooze {name}</Text>
       </Box>
-      {SNOOZE_CHOICES.map(({ key, label }) => (
-        <Button key={key} id={`snooze:${key}`} hotkey={key} label={label} register={register} />
+      {SNOOZE_OPTIONS.map(({ id, label }, index) => (
+        <Box key={id} ref={register(`snooze:${id}`)} flexShrink={0} marginRight={1}>
+          <Text inverse={index === draft.option} dimColor={index !== draft.option}>
+            {` ${label(draft.amounts[index]!)} `}
+          </Text>
+        </Box>
       ))}
+      <Box flexShrink={0} marginX={1}>
+        <Text color="blue">⏾ {until}</Text>
+      </Box>
+      <Button id="snooze:ok" hotkey="⏎" label="snooze" register={register} />
       <Button id="snooze:esc" hotkey="esc" label="cancel" register={register} />
     </Box>
   );
