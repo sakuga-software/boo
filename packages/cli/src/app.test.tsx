@@ -151,6 +151,52 @@ test('a row counts its checks that fail, run and wait on its total, and the foot
   assert.match(frame, /CI jobs  ◌ 1 running · ⧗ 3 waiting · ✖ 1 failing · ✔ 2 passed · 7 total/);
 });
 
+test('s sorts the list by name, repository, status and creation, then by update again, and saves the order', async (t) => {
+  const listed: PullRequest[] = [
+    { ...pr(1, 'fix: b'), repo: 'acme/web', createdAt: ago(30) },
+    { ...pr(2, 'chore: c'), repo: 'acme/api', createdAt: ago(10) },
+    { ...pr(3, 'feat: a'), repo: 'acme/web', createdAt: ago(20) },
+  ];
+  const { gitHub } = fakeGitHub(
+    new Map([
+      [1, approved()],
+      [2, snapshot()],
+      [3, snapshot({ checks: [{ name: 'test', state: 'failure' }] })],
+    ]),
+    { listPullRequests: async () => listed },
+  );
+  const saved: Settings[] = [];
+  const app = render(
+    <App
+      options={{ org: 'acme', authors: ['@me'], watch: true, dryRun: false, interactive: true }}
+      gitHub={gitHub}
+      sessions={{ readOwners: async () => new Map(), send: async () => {} }}
+      settings={DEFAULT_SETTINGS}
+      saveSettings={async (next) => void saved.push(next)}
+    />,
+  );
+  t.after(() => app.unmount());
+  const order = () => [...(app.lastFrame() ?? '').matchAll(/(?:web|api)#(\d)/g)].map((match) => match[1]).join('');
+  await frameWith(app, 'checks failing');
+  assert.equal(order(), '123');
+  const steps: [string, string][] = [
+    ['sort: name', '231'],
+    ['sort: repo', '231'],
+    ['sort: status', '312'],
+    ['sort: created', '231'],
+    ['sort: updated', '123'],
+  ];
+  for (const [label, expected] of steps) {
+    await press(app, 's');
+    await frameWith(app, label);
+    assert.equal(order(), expected, label);
+  }
+  assert.deepEqual(
+    saved.map((settings) => settings.sort),
+    ['title', 'repo', 'status', 'created', undefined],
+  );
+});
+
 test('e unfolds the selected row with its failing checks, and e again folds it', async (t) => {
   const { gitHub } = fakeGitHub(new Map([[1, snapshot({ checks: [{ name: 'Migrations', state: 'failure' }] })]]));
   const app = start(gitHub);

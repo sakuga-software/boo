@@ -46,7 +46,15 @@ import {
   type Reviewer,
   type Summary,
 } from '@sakuga-software/boo-core/reviewers';
-import { DEFAULT_SETTINGS, parseAuthors, SETTINGS, type SettingKey, type Settings } from './settings.js';
+import {
+  DEFAULT_SETTINGS,
+  parseAuthors,
+  SETTINGS,
+  SORT_KEYS,
+  type SettingKey,
+  type Settings,
+  type SortKey,
+} from './settings.js';
 import { parentFinder, placeStacks, type Placement, type StackItem } from '@sakuga-software/boo-core/stacks';
 import { agentLogins } from '@sakuga-software/boo-core/findings';
 import { extraFields } from '@sakuga-software/boo-core/policy';
@@ -167,10 +175,55 @@ const CHROME_LINES = HEADER_LINES + 9;
 
 const alone = (key: string): Placement => ({ key, depth: 0, lead: '', trail: ' '.repeat(ICON_WIDTH), size: 1 });
 
-/** Puts the rows in the order of the list. With grouping, each stacked pull request follows the one that it merges into. */
-function arrange(rows: Row[], grouped: boolean): { rows: Row[]; places: Map<string, Placement> } {
-  const byKey = new Map(rows.map((row) => [keyOf(row.pr), row]));
-  const placed = grouped ? placeStacks(rows.map(stackItemOf)) : [...byKey.keys()].map(alone);
+// The states that need the user come first, then the states that wait for somebody else.
+const STATUS_ORDER: Overall[] = [
+  'conflicts',
+  'changes requested',
+  'checks failing',
+  'reviewer error',
+  'ready',
+  'approved',
+  'reviewing',
+  'reviewed',
+  'quota',
+  'awaiting review',
+];
+const LEFT_ORDER: LeftStatus[] = ['draft', 'merged', 'closed'];
+
+/** The place of a row in the status order: a failed read and a row with no read go after the states, a row that left goes last. */
+function statusRank(row: Row): number {
+  if (row.left) return STATUS_ORDER.length + 2 + LEFT_ORDER.indexOf(row.left);
+  if (row.error) return STATUS_ORDER.length;
+  const overall = row.summary?.overall;
+  return overall ? STATUS_ORDER.indexOf(overall) : STATUS_ORDER.length + 1;
+}
+
+const byText = (a: string, b: string) => a.localeCompare(b, 'en', { sensitivity: 'base', numeric: true });
+
+const SORTS: Record<Exclude<SortKey, 'updated'>, (a: Row, b: Row) => number> = {
+  title: (a, b) => byText(a.pr.title, b.pr.title),
+  repo: (a, b) => byText(a.pr.repo, b.pr.repo) || b.pr.number - a.pr.number,
+  status: (a, b) => statusRank(a) - statusRank(b),
+  created: (a, b) => (b.pr.createdAt ?? '').localeCompare(a.pr.createdAt ?? ''),
+};
+
+/** The rows in the order of the setting. A sort keeps the order of the search between two equal rows. */
+export const sortRows = (rows: Row[], sort: SortKey = 'updated'): Row[] =>
+  sort === 'updated' ? rows : rows.toSorted(SORTS[sort]);
+
+const SORT_LABELS: Record<SortKey, string> = {
+  updated: 'updated',
+  title: 'name',
+  repo: 'repo',
+  status: 'status',
+  created: 'created',
+};
+
+/** Puts the rows in the order of the setting. With grouping, each stacked pull request follows the one that it merges into. */
+function arrange(rows: Row[], grouped: boolean, sort?: SortKey): { rows: Row[]; places: Map<string, Placement> } {
+  const sorted = sortRows(rows, sort);
+  const byKey = new Map(sorted.map((row) => [keyOf(row.pr), row]));
+  const placed = grouped ? placeStacks(sorted.map(stackItemOf)) : [...byKey.keys()].map(alone);
   return { rows: placed.map(({ key }) => byKey.get(key)!), places: new Map(placed.map((place) => [place.key, place])) };
 }
 
@@ -841,6 +894,7 @@ export function App(props: AppProps) {
   const { rows: shownRows, places } = arrange(
     (rows ?? []).filter((row) => !isHidden(row, settings, revealed)),
     settings.stacks,
+    settings.sort,
   );
   const keys = shownRows.map((row) => keyOf(row.pr));
   const selection = reselect(allKeys, keys, selected);
@@ -852,7 +906,9 @@ export function App(props: AppProps) {
     const all = [...rowsRef.current.values()];
     const everyKey = all.map((row) => keyOf(row.pr));
     const shown = all.filter((row) => !isHidden(row, settingsRef.current, revealedRef.current));
-    const shownKeys = arrange(shown, settingsRef.current.stacks).rows.map((row) => keyOf(row.pr));
+    const shownKeys = arrange(shown, settingsRef.current.stacks, settingsRef.current.sort).rows.map((row) =>
+      keyOf(row.pr),
+    );
     return { shownKeys, key: reselect(everyKey, shownKeys, selectedRef.current) };
   }
 
@@ -910,6 +966,15 @@ export function App(props: AppProps) {
     saveSettings?.(next).catch((error) =>
       setFlash({ text: `Could not save the settings: ${message(error)}`, color: 'red' }),
     );
+  }
+
+  function cycleSort() {
+    const now = settingsRef.current.sort ?? 'updated';
+    const next = SORT_KEYS[(SORT_KEYS.indexOf(now) + 1) % SORT_KEYS.length]!;
+    const { sort: _old, ...rest } = settingsRef.current;
+    store(next === 'updated' ? rest : { ...rest, sort: next });
+    select(live().key);
+    setFlash({ text: `Sorted by ${SORT_LABELS[next]}.`, color: 'gray' });
   }
 
   function toggleSetting(key: SettingKey) {
@@ -1260,6 +1325,7 @@ export function App(props: AppProps) {
     if (id === 'h') return toggleHidden();
     if (id === 'unfold' || (id === 'e' && modeRef.current === 'main')) return unfold();
     if (id === 'r' && modeRef.current === 'main') return refreshAll();
+    if (id === 's' && modeRef.current === 'main') return cycleSort();
     if (id === ',') return openPanel(0);
     if (id === 'bots' || (id === 'b' && modeRef.current === 'main')) return switchMode('bots');
     if (id === 'agent' || (id === 'a' && modeRef.current === 'main')) return switchMode('agent');
@@ -1538,6 +1604,7 @@ export function App(props: AppProps) {
           disabledCommands={options.dryRun}
           revealed={revealed}
           hiddenCount={hiddenCount}
+          sort={settings.sort ?? 'updated'}
           mode={mode}
           panelOpen={panel !== undefined}
           editing={editingHint(authorsDraft, botDraft)}
@@ -2467,6 +2534,8 @@ interface ControlsProps {
   disabledCommands: boolean;
   revealed: boolean;
   hiddenCount: number;
+  /** The order of the list. */
+  sort: SortKey;
   mode: Mode;
   panelOpen: boolean;
   /** The hint of the line that the user types in the settings panel. Undefined: the user types nothing. */
@@ -2525,6 +2594,7 @@ function ActionBar({
   disabledCommands,
   revealed,
   hiddenCount,
+  sort,
   mode,
   short: shortMain,
   shortBots,
@@ -2593,6 +2663,7 @@ function ActionBar({
         .map((action) => button(action, disabledCommands))}
       <Button id="r" hotkey="r" label="refresh" short={short} register={registerButton} />
       <Button id="h" hotkey="h" label={hiddenLabel(revealed, hiddenCount)} short={short} register={registerButton} />
+      <Button id="s" hotkey="s" label={`sort: ${SORT_LABELS[sort]}`} short={short} register={registerButton} />
       <Button id="bots" hotkey="b" label="bots" short={short} register={registerButton} />
       <Button
         id="agent"
