@@ -108,6 +108,16 @@ async function frameWith(app: Rendered, text: string, timeoutMs = 2_000): Promis
   assert.fail(`No frame shows "${text}". The last frame:\n${app.lastFrame()}`);
 }
 
+async function frameWithout(app: Rendered, text: string, timeoutMs = 2_000): Promise<string> {
+  const end = Date.now() + timeoutMs;
+  while (Date.now() < end) {
+    const frame = app.lastFrame() ?? '';
+    if (!frame.includes(text)) return frame;
+    await sleep(10);
+  }
+  assert.fail(`Each frame shows "${text}". The last frame:\n${app.lastFrame()}`);
+}
+
 async function press(app: Rendered, ...keys: string[]) {
   for (const key of keys) {
     app.stdin.write(key);
@@ -246,10 +256,8 @@ test('p pins the selected pull request at the top for every sort, p again unpins
   snapshots.set(3, snapshot({ status: 'merged' }));
   await press(app, 'r');
   await frameWith(app, 'merged');
-  const end = Date.now() + 2_000;
-  while (Date.now() < end && saved.at(-1)?.pinned) await sleep(20);
+  await frameWithout(app, '★');
   assert.equal(saved.at(-1)?.pinned, undefined);
-  assert.doesNotMatch(app.lastFrame() ?? '', /★/);
 });
 
 test('/ filters the list as the user types, enter keeps the filter, and esc clears it', async (t) => {

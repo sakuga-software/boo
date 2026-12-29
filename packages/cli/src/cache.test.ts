@@ -105,11 +105,12 @@ test('two keys with the same readable part get two entries', async () => {
 
 test('a cached read is dated at its start, so a change during the read makes it old', async () => {
   const cache = new DiskCache(await mkdtemp(join(tmpdir(), 'boo-cache-')));
-  const start = Date.now();
+  let readAt = 0;
   await cachedRead(cache, 'pr', 30_000, async () => {
+    readAt = Date.now();
     await new Promise((resolve) => setTimeout(resolve, 30));
     return { head: 'h1' };
   });
   const entry = await cache.get('pr', 30_000);
-  assert.ok(entry && entry.at < start + 25, `entry dated ${(entry?.at ?? 0) - start} ms after the start`);
+  assert.ok(entry && entry.at <= readAt, `entry dated ${(entry?.at ?? 0) - readAt} ms after the start of the read`);
 });
