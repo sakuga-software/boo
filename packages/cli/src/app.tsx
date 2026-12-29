@@ -2140,19 +2140,13 @@ function ChecksBadge({ summary, short }: { summary: Summary; short: boolean }) {
   if (unfinished.length > 0)
     return (
       <Text>
-        {unfinished.map(({ mark, amount, word: text, color }, index) => (
-          <Text key={text} color={color}>
-            {index > 0 && (short ? ' ' : '  ')}
-            {mark}
-            {short ? '' : ' '}
-            {amount}
-            {word(text)}
+        {unfinished.map(({ mark, amount, word, color }, index) => (
+          <Text key={word} color={color}>
+            {index > 0 && ' '}
+            {mark} {amount}
           </Text>
         ))}
-        <Text dimColor>
-          {short ? '/' : ' / '}
-          {counted}
-        </Text>
+        <Text dimColor> / {counted}</Text>
       </Text>
     );
   if (counted === 0) {
