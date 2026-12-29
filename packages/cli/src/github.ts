@@ -56,6 +56,7 @@ interface SearchResult {
   title: string;
   url: string;
   isDraft: boolean;
+  createdAt: string;
   updatedAt: string;
 }
 
@@ -115,6 +116,7 @@ async function searchAll({ org, authors, repos = [], since, drafts }: SearchOpti
     number: result.number,
     title: result.title,
     url: result.url,
+    createdAt: result.createdAt,
   }));
 }
 
@@ -160,7 +162,7 @@ async function searchPullRequests({
     '--limit',
     '1000',
     '--json',
-    'repository,number,title,url,isDraft,updatedAt',
+    'repository,number,title,url,isDraft,createdAt,updatedAt',
   ]);
   return JSON.parse(output) as SearchResult[];
 }

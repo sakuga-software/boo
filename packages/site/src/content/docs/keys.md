@@ -7,14 +7,14 @@ With `--watch` in a terminal, the tool opens in full screen and takes keys and m
 counts and the action bar stay at the bottom of the window. Piped or scheduled runs stay as they are.
 
 The action bar has three levels. The main set shows open, merge, refresh, the hidden pull requests,
-the commands for the agent and the settings. `b` or `Space` shows the list of the review bots. `a`
+the order of the list, the commands for the agent and the settings. `b` or `Space` shows the list of the review bots. `a`
 shows the commands for the agent. The key of a bot opens the menu of that bot, with its commands.
 `←` or `Space` goes back one level, and `Esc` goes back to the main set. In the main set, `→` and
 `←` unfold and fold the selected pull request.
 
 A key of a bot or of a command works only at the level that shows it, so two bots can use the same
-key. The keys of the main set work at every level, except `r`: in the bot levels, `r` belongs to the
-bots.
+key. The keys of the main set work at every level, except `r` and `s`: in the bot levels, they belong to
+the bots.
 
 | Key                | Action                                                                              |
 | ------------------ | ----------------------------------------------------------------------------------- |
@@ -27,6 +27,7 @@ bots.
 | `r`                | read the list and every pull request again now, in the main set only                |
 | `h`                | show or hide the merged, closed and draft pull requests                             |
 | `/`                | filter the list: type words of the title, repo#number, branch, state or agent       |
+| `s`                | sort the list by update, name, repository, status or creation, in the main set only |
 | `a`                | show the commands for the agent, in the main set only                               |
 | `,`                | open the settings                                                                   |
 | `b` or `Space`     | show the list of the review bots; `Space` goes back one level in another level      |

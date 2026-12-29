@@ -14,10 +14,12 @@ export {
   parseSettings,
   resolveRepos,
   SETTINGS,
+  SORT_KEYS,
   type BotSwitches,
   type CustomBot,
   type SettingKey,
   type Settings,
+  type SortKey,
 } from '@sakuga-software/boo-core/settings';
 
 export const settingsPath = (env: NodeJS.ProcessEnv = process.env) =>

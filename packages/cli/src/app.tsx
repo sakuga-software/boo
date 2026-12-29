@@ -46,7 +46,15 @@ import {
   type Reviewer,
   type Summary,
 } from '@sakuga-software/boo-core/reviewers';
-import { DEFAULT_SETTINGS, parseAuthors, SETTINGS, type SettingKey, type Settings } from './settings.js';
+import {
+  DEFAULT_SETTINGS,
+  parseAuthors,
+  SETTINGS,
+  SORT_KEYS,
+  type SettingKey,
+  type Settings,
+  type SortKey,
+} from './settings.js';
 import { parentFinder, placeStacks, type Placement, type StackItem } from '@sakuga-software/boo-core/stacks';
 import { agentLogins } from '@sakuga-software/boo-core/findings';
 import { extraFields } from '@sakuga-software/boo-core/policy';
@@ -164,14 +172,59 @@ const HIDING_SETTING: Record<LeftStatus, SettingKey> = {
 /** The height of the header: the crown and the three lines of the head. */
 export const HEADER_LINES = 4;
 // Lines outside the list in interactive mode: the header, the margin, the scroll hints and the footer.
-const CHROME_LINES = HEADER_LINES + 9;
+const CHROME_LINES = HEADER_LINES + 8;
 
 const alone = (key: string): Placement => ({ key, depth: 0, lead: '', trail: ' '.repeat(ICON_WIDTH), size: 1 });
 
-/** Puts the rows in the order of the list. With grouping, each stacked pull request follows the one that it merges into. */
-function arrange(rows: Row[], grouped: boolean): { rows: Row[]; places: Map<string, Placement> } {
-  const byKey = new Map(rows.map((row) => [keyOf(row.pr), row]));
-  const placed = grouped ? placeStacks(rows.map(stackItemOf)) : [...byKey.keys()].map(alone);
+// The states that need the user come first, then the states that wait for somebody else.
+const STATUS_ORDER: Overall[] = [
+  'conflicts',
+  'changes requested',
+  'checks failing',
+  'reviewer error',
+  'ready',
+  'approved',
+  'reviewing',
+  'reviewed',
+  'quota',
+  'awaiting review',
+];
+const LEFT_ORDER: LeftStatus[] = ['draft', 'merged', 'closed'];
+
+/** The place of a row in the status order: a failed read and a row with no read go after the states, a row that left goes last. */
+function statusRank(row: Row): number {
+  if (row.left) return STATUS_ORDER.length + 2 + LEFT_ORDER.indexOf(row.left);
+  if (row.error) return STATUS_ORDER.length;
+  const overall = row.summary?.overall;
+  return overall ? STATUS_ORDER.indexOf(overall) : STATUS_ORDER.length + 1;
+}
+
+const byText = (a: string, b: string) => a.localeCompare(b, 'en', { sensitivity: 'base', numeric: true });
+
+const SORTS: Record<Exclude<SortKey, 'updated'>, (a: Row, b: Row) => number> = {
+  title: (a, b) => byText(a.pr.title, b.pr.title),
+  repo: (a, b) => byText(a.pr.repo, b.pr.repo) || b.pr.number - a.pr.number,
+  status: (a, b) => statusRank(a) - statusRank(b),
+  created: (a, b) => (b.pr.createdAt ?? '').localeCompare(a.pr.createdAt ?? ''),
+};
+
+/** The rows in the order of the setting. A sort keeps the order of the search between two equal rows. */
+export const sortRows = (rows: Row[], sort: SortKey = 'updated'): Row[] =>
+  sort === 'updated' ? rows : rows.toSorted(SORTS[sort]);
+
+const SORT_LABELS: Record<SortKey, string> = {
+  updated: 'updated',
+  title: 'name',
+  repo: 'repo',
+  status: 'status',
+  created: 'created',
+};
+
+/** Puts the rows in the order of the setting. With grouping, each stacked pull request follows the one that it merges into. */
+function arrange(rows: Row[], grouped: boolean, sort?: SortKey): { rows: Row[]; places: Map<string, Placement> } {
+  const sorted = sortRows(rows, sort);
+  const byKey = new Map(sorted.map((row) => [keyOf(row.pr), row]));
+  const placed = grouped ? placeStacks(sorted.map(stackItemOf)) : [...byKey.keys()].map(alone);
   return { rows: placed.map(({ key }) => byKey.get(key)!), places: new Map(placed.map((place) => [place.key, place])) };
 }
 
@@ -857,6 +910,7 @@ export function App(props: AppProps) {
   const { rows: shownRows, places } = arrange(
     (rows ?? []).filter((row) => isShown(row, settings, revealed, filter)),
     settings.stacks,
+    settings.sort,
   );
   const keys = shownRows.map((row) => keyOf(row.pr));
   const selection = reselect(allKeys, keys, selected);
@@ -869,7 +923,9 @@ export function App(props: AppProps) {
     const all = [...rowsRef.current.values()];
     const everyKey = all.map((row) => keyOf(row.pr));
     const shown = all.filter((row) => isShown(row, settingsRef.current, revealedRef.current, filterRef.current));
-    const shownKeys = arrange(shown, settingsRef.current.stacks).rows.map((row) => keyOf(row.pr));
+    const shownKeys = arrange(shown, settingsRef.current.stacks, settingsRef.current.sort).rows.map((row) =>
+      keyOf(row.pr),
+    );
     return { shownKeys, key: reselect(everyKey, shownKeys, selectedRef.current) };
   }
 
@@ -942,6 +998,15 @@ export function App(props: AppProps) {
     else if (char === '\u001B') changeFilter('', false);
     else if (char === BACKSPACE) changeFilter(filterRef.current.slice(0, -1), true);
     else if (char >= ' ') changeFilter(filterRef.current + char, true);
+  }
+
+  function cycleSort() {
+    const now = settingsRef.current.sort ?? 'updated';
+    const next = SORT_KEYS[(SORT_KEYS.indexOf(now) + 1) % SORT_KEYS.length]!;
+    const { sort: _old, ...rest } = settingsRef.current;
+    store(next === 'updated' ? rest : { ...rest, sort: next });
+    select(live().key);
+    setFlash({ text: `Sorted by ${SORT_LABELS[next]}.`, color: 'gray' });
   }
 
   function toggleSetting(key: SettingKey) {
@@ -1296,6 +1361,7 @@ export function App(props: AppProps) {
     if (id === '/' && modeRef.current === 'main') return changeFilter(filterRef.current, true);
     if (id === 'unfold' || (id === 'e' && modeRef.current === 'main')) return unfold();
     if (id === 'r' && modeRef.current === 'main') return refreshAll();
+    if (id === 's' && modeRef.current === 'main') return cycleSort();
     if (id === ',') return openPanel(0);
     if (id === 'bots' || (id === 'b' && modeRef.current === 'main')) return switchMode('bots');
     if (id === 'agent' || (id === 'a' && modeRef.current === 'main')) return switchMode('agent');
@@ -1569,7 +1635,14 @@ export function App(props: AppProps) {
       )}
       {options.interactive && <Box flexGrow={1} />}
       {rows && rows.length > 0 && (
-        <Footer rows={rows} triggered={triggered} done={done} listError={listError} options={options} />
+        <Footer
+          rows={rows}
+          triggered={triggered}
+          done={done}
+          listError={listError}
+          options={options}
+          short={layout.shortChecks}
+        />
       )}
       {options.interactive && (
         <Controls
@@ -1580,6 +1653,7 @@ export function App(props: AppProps) {
           revealed={revealed}
           hiddenCount={hiddenCount}
           filter={{ text: filter, editing: filterEditing, shown: keys.length, total: unhiddenCount }}
+          sort={settings.sort ?? 'updated'}
           mode={mode}
           panelOpen={panel !== undefined}
           editing={editingHint(authorsDraft, botDraft)}
@@ -2217,7 +2291,7 @@ function ChecksBadge({ summary, short }: { summary: Summary; short: boolean }) {
 }
 
 /** The checks of all the listed pull requests: the ones that run, wait and fail, on the total. */
-function CiTotals({ rows }: { rows: Row[] }) {
+function CiTotals({ rows, short }: { rows: Row[]; short: boolean }) {
   const sum = (pick: (checks: Summary['checks']) => number) =>
     rows.reduce((total, row) => total + (row.summary ? pick(row.summary.checks) : 0), 0);
   const parts = [
@@ -2226,18 +2300,17 @@ function CiTotals({ rows }: { rows: Row[] }) {
     { mark: '✖', amount: sum((checks) => checks.failed.length), word: 'failing', color: 'red' },
   ];
   const reviewerErrors = sum((checks) => checks.reviewerErrors.length);
-  const passed = sum((checks) => checks.passed);
   const total = sum(countedChecks);
   return (
     <Text wrap="truncate-end">
-      <Text dimColor>CI jobs </Text>
+      <Text dimColor>CI</Text>
       {parts.map(({ mark, amount, word, color }, index) => (
         <Text key={word}>
           <Text dimColor>{index > 0 ? ' · ' : ' '}</Text>
           <Text color={color} dimColor={amount === 0} bold={amount > 0}>
             {mark} {amount}
-          </Text>{' '}
-          <Text dimColor={amount === 0}>{word}</Text>
+          </Text>
+          {!short && <Text dimColor={amount === 0}> {word}</Text>}
         </Text>
       ))}
       {reviewerErrors > 0 && (
@@ -2245,14 +2318,11 @@ function CiTotals({ rows }: { rows: Row[] }) {
           <Text dimColor> · </Text>
           <Text color="yellow" bold>
             ⚠ {reviewerErrors}
-          </Text>{' '}
-          reviewer error
+          </Text>
+          {!short && ' reviewer error'}
         </Text>
       )}
-      <Text dimColor>
-        {' '}
-        · ✔ {passed} passed · {total} total
-      </Text>
+      <Text dimColor> / {total}</Text>
     </Text>
   );
 }
@@ -2435,22 +2505,25 @@ interface FooterProps {
   done: boolean;
   listError?: string;
   options: Options;
+  /** The CI totals show the marks without their words. */
+  short: boolean;
 }
 
-const FOOTER_ORDER: Overall[] = [
-  'ready',
-  'approved',
-  'changes requested',
-  'checks failing',
-  'reviewer error',
-  'conflicts',
-  'reviewing',
-  'reviewed',
-  'quota',
-  'awaiting review',
+/** The states that the footer counts, in this order, with a short label. */
+const FOOTER_LABELS: [Overall, string][] = [
+  ['ready', 'ready'],
+  ['approved', 'approved'],
+  ['changes requested', 'changes'],
+  ['checks failing', 'failing'],
+  ['reviewer error', 'bot error'],
+  ['conflicts', 'conflicts'],
+  ['reviewing', 'reviewing'],
+  ['reviewed', 'reviewed'],
+  ['quota', 'quota'],
+  ['awaiting review', 'awaiting'],
 ];
 
-function Footer({ rows, triggered, done, listError, options }: FooterProps) {
+function Footer({ rows, triggered, done, listError, options, short }: FooterProps) {
   const active = rows.filter((row) => !row.left);
   // A row whose last read failed keeps the summary of an older read. Its row shows the error, not that summary.
   const read = active.filter((row) => !row.error);
@@ -2458,9 +2531,9 @@ function Footer({ rows, triggered, done, listError, options }: FooterProps) {
   const countLeft = (status: LeftStatus) => rows.filter((row) => row.left === status).length;
   const waiting = active.filter((row) => row.decision?.kind === 'wait').length;
   const parts: [number, string, string][] = [
-    ...FOOTER_ORDER.map((overall): [number, string, string] => [
+    ...FOOTER_LABELS.map(([overall, label]): [number, string, string] => [
       read.filter((row) => row.summary?.overall === overall).length,
-      OVERALL_VIEWS[overall].label,
+      label,
       OVERALL_VIEWS[overall].color,
     ]),
     [active.length - read.length, 'error', 'red'],
@@ -2474,20 +2547,26 @@ function Footer({ rows, triggered, done, listError, options }: FooterProps) {
 
   return (
     <Box flexDirection="column">
-      <CiTotals rows={read} />
-      <Text wrap="truncate-end">
-        {shown.length === 0
-          ? 'Nothing to show.'
-          : shown.map(([amount, label, color], index) => (
-              <Text key={label}>
-                {index > 0 && <Text dimColor> · </Text>}
-                <Text color={color} bold>
-                  {amount}
-                </Text>{' '}
-                {label}
-              </Text>
-            ))}
-      </Text>
+      <Box>
+        <Box flexShrink={0} marginRight={3}>
+          <Text>
+            {shown.length === 0
+              ? 'Nothing to show.'
+              : shown.map(([amount, label, color], index) => (
+                  <Text key={label}>
+                    {index > 0 && <Text dimColor> · </Text>}
+                    <Text color={color} bold>
+                      {amount}
+                    </Text>{' '}
+                    {label}
+                  </Text>
+                ))}
+          </Text>
+        </Box>
+        <Box flexGrow={1} justifyContent="flex-end" overflow="hidden">
+          <CiTotals rows={read} short={short} />
+        </Box>
+      </Box>
       {listError && (
         <Text color="red" wrap="truncate-end">
           The list refresh failed: {listError}
@@ -2511,6 +2590,8 @@ interface ControlsProps {
   hiddenCount: number;
   /** The filter of the list, the rows that it keeps, and the rows that it reads. */
   filter: { text: string; editing: boolean; shown: number; total: number };
+  /** The order of the list. */
+  sort: SortKey;
   mode: Mode;
   panelOpen: boolean;
   /** The hint of the line that the user types in the settings panel. Undefined: the user types nothing. */
@@ -2570,6 +2651,7 @@ function ActionBar({
   revealed,
   hiddenCount,
   filter,
+  sort,
   mode,
   short: shortMain,
   shortBots,
@@ -2645,6 +2727,7 @@ function ActionBar({
         short={short && !filter.text}
         register={registerButton}
       />
+      <Button id="s" hotkey="s" label={`sort: ${SORT_LABELS[sort]}`} short={short} register={registerButton} />
       <Button id="bots" hotkey="b" label="bots" short={short} register={registerButton} />
       <Button
         id="agent"

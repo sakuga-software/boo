@@ -121,7 +121,7 @@ test('each pull request takes one row with its state, and the footer counts the 
   const frame = await frameWith(app, 'ready to merge');
   assert.match(frame, /checks failing\s+web#1\s+feat: change 1/);
   assert.match(frame, /ready to merge\s+web#2\s+feat: change 2/);
-  assert.match(frame, /1 ready to merge · 1 checks failing/);
+  assert.match(frame, /1 ready · 1 failing/);
 });
 
 test('a row counts its checks that fail, run and wait on its total, and the footer adds up all the rows', async (t) => {
@@ -148,7 +148,53 @@ test('a row counts its checks that fail, run and wait on its total, and the foot
   const frame = await frameWith(app, 'ready to merge');
   assert.match(frame, /web#1.*✖ 1 ◌ 1 ⧗ 2 \/ 5/);
   assert.match(frame, /web#2.*⧗ 1 \/ 1/);
-  assert.match(frame, /CI jobs  ◌ 1 running · ⧗ 3 waiting · ✖ 1 failing · ✔ 2 passed · 7 total/);
+  assert.match(frame, /1 ready · 1 failing · 1 awaiting +CI ◌ 1 running · ⧗ 3 waiting · ✖ 1 failing \/ 7$/m);
+});
+
+test('s sorts the list by name, repository, status and creation, then by update again, and saves the order', async (t) => {
+  const listed: PullRequest[] = [
+    { ...pr(1, 'fix: b'), repo: 'acme/web', createdAt: ago(30) },
+    { ...pr(2, 'chore: c'), repo: 'acme/api', createdAt: ago(10) },
+    { ...pr(3, 'feat: a'), repo: 'acme/web', createdAt: ago(20) },
+  ];
+  const { gitHub } = fakeGitHub(
+    new Map([
+      [1, approved()],
+      [2, snapshot()],
+      [3, snapshot({ checks: [{ name: 'test', state: 'failure' }] })],
+    ]),
+    { listPullRequests: async () => listed },
+  );
+  const saved: Settings[] = [];
+  const app = render(
+    <App
+      options={{ org: 'acme', authors: ['@me'], watch: true, dryRun: false, interactive: true }}
+      gitHub={gitHub}
+      sessions={{ readOwners: async () => new Map(), send: async () => {} }}
+      settings={DEFAULT_SETTINGS}
+      saveSettings={async (next) => void saved.push(next)}
+    />,
+  );
+  t.after(() => app.unmount());
+  const order = () => [...(app.lastFrame() ?? '').matchAll(/(?:web|api)#(\d)/g)].map((match) => match[1]).join('');
+  await frameWith(app, 'checks failing');
+  assert.equal(order(), '123');
+  const steps: [string, string][] = [
+    ['sort: name', '231'],
+    ['sort: repo', '231'],
+    ['sort: status', '312'],
+    ['sort: created', '231'],
+    ['sort: updated', '123'],
+  ];
+  for (const [label, expected] of steps) {
+    await press(app, 's');
+    await frameWith(app, label);
+    assert.equal(order(), expected, label);
+  }
+  assert.deepEqual(
+    saved.map((settings) => settings.sort),
+    ['title', 'repo', 'status', 'created', undefined],
+  );
 });
 
 test('/ filters the list as the user types, enter keeps the filter, and esc clears it', async (t) => {
@@ -289,11 +335,11 @@ test('a read that fails after a good read counts as an error, not as its old sta
   const { gitHub } = fakeGitHub(snapshots);
   const app = start(gitHub);
   t.after(() => app.unmount());
-  await frameWith(app, '1 ready to merge');
+  await frameWith(app, ' 1 ready ');
   snapshots.set(1, new Error('HTTP 502'));
   await press(app, 'r');
   const frame = await frameWith(app, '1 error');
-  assert.doesNotMatch(frame, /1 ready to merge/);
+  assert.doesNotMatch(frame, / 1 ready /);
 });
 
 test('the header and the empty list name the watched repositories, and the search gets them', async (t) => {
@@ -367,7 +413,7 @@ test('the watch reads again just after GitHub answers, and the header and the ro
   while (Date.now() < end && /stale|refuses/.test(app.lastFrame() ?? '')) await sleep(20);
   await sleep(100);
   assert.doesNotMatch(app.lastFrame() ?? '', /stale|refuses|GraphQL \d+\/\d+ left/);
-  assert.match(app.lastFrame() ?? '', /1 ready to merge/);
+  assert.match(app.lastFrame() ?? '', /1 ready\b/);
 });
 
 test('a watch whose first list GitHub refuses waits, and lists again after GitHub answers', async (t) => {
@@ -385,7 +431,7 @@ test('a watch whose first list GitHub refuses waits, and lists again after GitHu
   t.after(() => app.unmount());
   const frame = await frameWith(app, 'Could not list the pull requests: GraphQL: API rate limit already exceeded');
   assert.doesNotMatch(frame, /✖|Searching pull requests/);
-  await frameWith(app, '1 ready to merge', 6_000);
+  await frameWith(app, ' 1 ready ', 6_000);
   assert.doesNotMatch(app.lastFrame() ?? '', /Could not list|list refresh failed/);
 });
 

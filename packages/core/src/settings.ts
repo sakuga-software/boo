@@ -18,6 +18,11 @@ export const SETTINGS = [
 
 export type SettingKey = (typeof SETTINGS)[number]['key'];
 
+/** The orders of the list. "updated" keeps the order of the search: the last update first. */
+export const SORT_KEYS = ['updated', 'title', 'repo', 'status', 'created'] as const;
+
+export type SortKey = (typeof SORT_KEYS)[number];
+
 /**
  * The changes of state that the relay sends to the phones as push notifications (#114). Each one is
  * on unless the settings turn it off: `"push": { "merged": false }`.
@@ -81,6 +86,8 @@ export type Settings = Record<SettingKey, boolean> & {
   push?: Partial<Record<PushState, boolean>>;
   /** BOO-35: the snooze and the work hours, during which the relay holds the pushes. */
   quiet?: Quiet;
+  /** The order of the list. Undefined: "updated". */
+  sort?: SortKey;
 };
 
 /** True if the user gets a push notification when a pull request enters `state`. */
@@ -217,6 +224,8 @@ export function parseSettings(value: unknown): Settings {
   const reviewerChecks = parseAuthors((value as Record<string, unknown>).reviewerChecks);
   if (reviewerChecks) settings.reviewerChecks = reviewerChecks;
   if ((value as Record<string, unknown>).drafts === 'show') settings.drafts = 'show';
+  const sort = (value as Record<string, unknown>).sort;
+  if (SORT_KEYS.some((key) => key === sort) && sort !== 'updated') settings.sort = sort as SortKey;
   const push = (value as Record<string, unknown>).push;
   if (isRecord(push)) {
     const switches = Object.fromEntries(
