@@ -163,7 +163,7 @@ const HIDING_SETTING: Record<LeftStatus, SettingKey> = {
 /** The height of the header: the crown and the three lines of the head. */
 export const HEADER_LINES = 4;
 // Lines outside the list in interactive mode: the header, the margin, the scroll hints and the footer.
-const CHROME_LINES = HEADER_LINES + 9;
+const CHROME_LINES = HEADER_LINES + 8;
 
 const alone = (key: string): Placement => ({ key, depth: 0, lead: '', trail: ' '.repeat(ICON_WIDTH), size: 1 });
 
@@ -1528,7 +1528,14 @@ export function App(props: AppProps) {
       )}
       {options.interactive && <Box flexGrow={1} />}
       {rows && rows.length > 0 && (
-        <Footer rows={rows} triggered={triggered} done={done} listError={listError} options={options} />
+        <Footer
+          rows={rows}
+          triggered={triggered}
+          done={done}
+          listError={listError}
+          options={options}
+          short={layout.shortChecks}
+        />
       )}
       {options.interactive && (
         <Controls
@@ -2175,7 +2182,7 @@ function ChecksBadge({ summary, short }: { summary: Summary; short: boolean }) {
 }
 
 /** The checks of all the listed pull requests: the ones that run, wait and fail, on the total. */
-function CiTotals({ rows }: { rows: Row[] }) {
+function CiTotals({ rows, short }: { rows: Row[]; short: boolean }) {
   const sum = (pick: (checks: Summary['checks']) => number) =>
     rows.reduce((total, row) => total + (row.summary ? pick(row.summary.checks) : 0), 0);
   const parts = [
@@ -2184,18 +2191,17 @@ function CiTotals({ rows }: { rows: Row[] }) {
     { mark: '✖', amount: sum((checks) => checks.failed.length), word: 'failing', color: 'red' },
   ];
   const reviewerErrors = sum((checks) => checks.reviewerErrors.length);
-  const passed = sum((checks) => checks.passed);
   const total = sum(countedChecks);
   return (
     <Text wrap="truncate-end">
-      <Text dimColor>CI jobs </Text>
+      <Text dimColor>CI</Text>
       {parts.map(({ mark, amount, word, color }, index) => (
         <Text key={word}>
           <Text dimColor>{index > 0 ? ' · ' : ' '}</Text>
           <Text color={color} dimColor={amount === 0} bold={amount > 0}>
             {mark} {amount}
-          </Text>{' '}
-          <Text dimColor={amount === 0}>{word}</Text>
+          </Text>
+          {!short && <Text dimColor={amount === 0}> {word}</Text>}
         </Text>
       ))}
       {reviewerErrors > 0 && (
@@ -2203,14 +2209,11 @@ function CiTotals({ rows }: { rows: Row[] }) {
           <Text dimColor> · </Text>
           <Text color="yellow" bold>
             ⚠ {reviewerErrors}
-          </Text>{' '}
-          reviewer error
+          </Text>
+          {!short && ' reviewer error'}
         </Text>
       )}
-      <Text dimColor>
-        {' '}
-        · ✔ {passed} passed · {total} total
-      </Text>
+      <Text dimColor> / {total}</Text>
     </Text>
   );
 }
@@ -2393,22 +2396,25 @@ interface FooterProps {
   done: boolean;
   listError?: string;
   options: Options;
+  /** The CI totals show the marks without their words. */
+  short: boolean;
 }
 
-const FOOTER_ORDER: Overall[] = [
-  'ready',
-  'approved',
-  'changes requested',
-  'checks failing',
-  'reviewer error',
-  'conflicts',
-  'reviewing',
-  'reviewed',
-  'quota',
-  'awaiting review',
+/** The states that the footer counts, in this order, with a short label. */
+const FOOTER_LABELS: [Overall, string][] = [
+  ['ready', 'ready'],
+  ['approved', 'approved'],
+  ['changes requested', 'changes'],
+  ['checks failing', 'failing'],
+  ['reviewer error', 'bot error'],
+  ['conflicts', 'conflicts'],
+  ['reviewing', 'reviewing'],
+  ['reviewed', 'reviewed'],
+  ['quota', 'quota'],
+  ['awaiting review', 'awaiting'],
 ];
 
-function Footer({ rows, triggered, done, listError, options }: FooterProps) {
+function Footer({ rows, triggered, done, listError, options, short }: FooterProps) {
   const active = rows.filter((row) => !row.left);
   // A row whose last read failed keeps the summary of an older read. Its row shows the error, not that summary.
   const read = active.filter((row) => !row.error);
@@ -2416,9 +2422,9 @@ function Footer({ rows, triggered, done, listError, options }: FooterProps) {
   const countLeft = (status: LeftStatus) => rows.filter((row) => row.left === status).length;
   const waiting = active.filter((row) => row.decision?.kind === 'wait').length;
   const parts: [number, string, string][] = [
-    ...FOOTER_ORDER.map((overall): [number, string, string] => [
+    ...FOOTER_LABELS.map(([overall, label]): [number, string, string] => [
       read.filter((row) => row.summary?.overall === overall).length,
-      OVERALL_VIEWS[overall].label,
+      label,
       OVERALL_VIEWS[overall].color,
     ]),
     [active.length - read.length, 'error', 'red'],
@@ -2432,20 +2438,26 @@ function Footer({ rows, triggered, done, listError, options }: FooterProps) {
 
   return (
     <Box flexDirection="column">
-      <CiTotals rows={read} />
-      <Text wrap="truncate-end">
-        {shown.length === 0
-          ? 'Nothing to show.'
-          : shown.map(([amount, label, color], index) => (
-              <Text key={label}>
-                {index > 0 && <Text dimColor> · </Text>}
-                <Text color={color} bold>
-                  {amount}
-                </Text>{' '}
-                {label}
-              </Text>
-            ))}
-      </Text>
+      <Box>
+        <Box flexShrink={0} marginRight={3}>
+          <Text>
+            {shown.length === 0
+              ? 'Nothing to show.'
+              : shown.map(([amount, label, color], index) => (
+                  <Text key={label}>
+                    {index > 0 && <Text dimColor> · </Text>}
+                    <Text color={color} bold>
+                      {amount}
+                    </Text>{' '}
+                    {label}
+                  </Text>
+                ))}
+          </Text>
+        </Box>
+        <Box flexGrow={1} justifyContent="flex-end" overflow="hidden">
+          <CiTotals rows={read} short={short} />
+        </Box>
+      </Box>
       {listError && (
         <Text color="red" wrap="truncate-end">
           The list refresh failed: {listError}
