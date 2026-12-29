@@ -26,10 +26,11 @@ bots.
 | `m`                | merge the pull request: squash if the repository allows it, else merge, else rebase |
 | `r`                | read the list and every pull request again now, in the main set only                |
 | `h`                | show or hide the merged, closed and draft pull requests                             |
+| `/`                | filter the list: type words of the title, repo#number, branch, state or agent       |
 | `a`                | show the commands for the agent, in the main set only                               |
 | `,`                | open the settings                                                                   |
 | `b` or `Space`     | show the list of the review bots; `Space` goes back one level in another level      |
-| `Esc`              | go back to the main set                                                             |
+| `Esc`              | go back to the main set; in the main set, clear the filter                          |
 | `q`                | quit                                                                                |
 
 In the list of the review bots:
@@ -57,3 +58,7 @@ protection rules anyway. The repository settings decide if GitHub deletes the br
 selects a row, presses a button of the bar, or changes a line of the settings. The mouse mode takes over text selection: hold Shift or Option, depending on the terminal, to
 select text. A merged or closed pull request accepts only `o`, and `--dry-run` disables every post,
 every command for the agent and every merge.
+
+While you type a filter, the list keeps each pull request that has all the words, in any order and
+in any case. `↑` `↓` select a pull request, `Enter` keeps the filter and `Esc` clears it. The action
+bar then shows the filter and the count of the pull requests that it keeps, such as `fail · 2/14`.
