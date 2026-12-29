@@ -1,4 +1,4 @@
-import { Box, Text, useApp, useInput, useStdin, useStdout, useWindowSize, type DOMElement } from 'ink';
+import { Box, Text, useApp, useInput, usePaste, useStdin, useStdout, useWindowSize, type DOMElement } from 'ink';
 import Spinner from 'ink-spinner';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { homedir } from 'node:os';
@@ -1699,7 +1699,8 @@ export function App(props: AppProps) {
       if (key.ctrl && input === 'z') return press('ctrl+z');
       if (messageDraftRef.current) {
         if (key.leftArrow || key.rightArrow) return;
-        if (input.length > 1 && !key.escape) return pasteMessage(input);
+        // A terminal with no bracketed paste gives a paste as keys. Text after a line end shows that it is one.
+        if (!key.escape && /[\r\n][^\r\n]/.test(input)) return pasteMessage(input);
       }
       // → shows the details of the selected row. ← hides them, or goes back one level in a menu.
       const free = !confirmationRef.current && !snoozingRef.current && panelRef.current === undefined;
@@ -1732,6 +1733,10 @@ export function App(props: AppProps) {
     },
     { isActive: options.interactive },
   );
+
+  usePaste((text) => messageDraftRef.current && pasteMessage(text), {
+    isActive: options.interactive && messageDraft !== undefined,
+  });
 
   useEffect(() => {
     if (!flash) return;

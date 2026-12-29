@@ -675,12 +675,22 @@ test('a a types a message to the local session: letters run no command, a paste 
   await press(app, 'a', 'a');
   await frameWith(app, '→ search · web#1:');
   assert.match(app.lastFrame() ?? '', /search waits for an answer/);
-  await press(app, '\r', 'm', 'q', 'x', '\u007F', ' ', '\u001B[D', 'one\r\ntwo\u0007\r', 'é');
+  await press(app, '\r', 'm', 'q', 'x', '\u007F', ' ', '\u001B[D', '\u001B[200~one\r\ntwo\u0007\r\u001B[201~', 'é');
   await frameWith(app, 'web#1: mq one↵two↵é');
   assert.deepEqual(sent, []);
   await press(app, '\r');
   await frameWith(app, 'Sent the message to search for acme/web#1.');
   assert.deepEqual(sent, ['About https://github.com/acme/web/pull/1:\n\nmq one\ntwo\né']);
+});
+
+test('fast text with enter in one chunk sends, and a paste as plain keys keeps its lines', async (t) => {
+  const sent: string[] = [];
+  const app = startMessage('idle', async (text) => void sent.push(text.split('\n\n')[1]!));
+  t.after(() => app.unmount());
+  await frameWith(app, '✻ search');
+  await press(app, 'a', 'a', 'one\rtwo', ' hi\r');
+  await frameWith(app, 'Sent the message to search');
+  assert.deepEqual(sent, ['one\ntwo hi']);
 });
 
 test('a message that fails comes back at the next try, and esc sends nothing', async (t) => {
