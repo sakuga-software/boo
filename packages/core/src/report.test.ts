@@ -74,7 +74,15 @@ test('the output keeps the same keys, in the same order', () => {
     'draftState',
     'changes',
   ]);
-  assert.deepEqual(Object.keys(first!.checks), ['passed', 'failing', 'running', 'skipped', 'quota', 'reviewerErrors']);
+  assert.deepEqual(Object.keys(first!.checks), [
+    'passed',
+    'failing',
+    'running',
+    'skipped',
+    'quota',
+    'reviewerErrors',
+    'jobs',
+  ]);
   assert.deepEqual(Object.keys(first!.stack), ['parent', 'position', 'size', 'restack']);
   assert.deepEqual(Object.keys(first!.agent), ['kind', 'session', 'subAgent', 'sessionState', 'cloudSession']);
   assert.deepEqual(Object.keys(first!.notes), ['merge', 'retries', 'coderabbit']);
@@ -94,14 +102,33 @@ test('an approved pull request with green checks is ready to merge, as in the hu
       snapshot: snapshot({
         reviews: [{ user: { login: 'alice' }, commit_id: 'abc123', submitted_at: ago(5), state: 'APPROVED' }],
         checks: [
-          { name: 'Test', state: 'success' },
+          {
+            name: 'Test',
+            state: 'success',
+            workflow: 'CI',
+            startedAt: ago(8),
+            completedAt: ago(6),
+            url: 'https://github.com/acme/web/actions/runs/1/job/2',
+          },
           { name: 'Lint', state: 'pending' },
         ],
       }),
     },
   ]);
   assert.equal(first!.state, 'approved');
-  assert.deepEqual(first!.checks, { passed: 1, failing: [], running: 1, skipped: 0, quota: 0, reviewerErrors: [] });
+  const { jobs, ...counts } = first!.checks;
+  assert.deepEqual(counts, { passed: 1, failing: [], running: 1, skipped: 0, quota: 0, reviewerErrors: [] });
+  assert.deepEqual(jobs, [
+    {
+      name: 'Test',
+      workflow: 'CI',
+      state: 'passed',
+      startedAt: ago(8),
+      completedAt: ago(6),
+      url: 'https://github.com/acme/web/actions/runs/1/job/2',
+    },
+    { name: 'Lint', workflow: null, state: 'running', startedAt: null, completedAt: null, url: null },
+  ]);
   assert.deepEqual(first!.reviewers, [
     { login: 'alice', mark: 'approved', onHead: true, verdict: 'approved', score: null, at: ago(5) },
   ]);

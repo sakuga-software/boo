@@ -1,7 +1,15 @@
 import { activeBots, plannedRetries } from './bots.js';
 import { decide, quotaScope, quotaSignals, type Decision, type QuotaSignal } from './decide.js';
 import type { PullRequest, PullRequestSnapshot } from './github.js';
-import { confidenceOf, isOnHead, summarize, type Overall, type RequiredAction, type Summary } from './reviewers.js';
+import {
+  confidenceOf,
+  isOnHead,
+  summarize,
+  type JobState,
+  type Overall,
+  type RequiredAction,
+  type Summary,
+} from './reviewers.js';
 import { agentLogins, summarizeFindings, type FindingsSummary } from './findings.js';
 import { ownerPathsOf, type MergePolicy, type PolicyMiss } from './policy.js';
 import { isWorkingStatus, ownerWorks, type Owner, type SubAgentState } from './sessions.js';
@@ -113,6 +121,16 @@ export function stallOf({
 }
 
 /** One pull request in the output of `boo --json`. The keys are stable: a script can rely on them. */
+export interface ReportJob {
+  name: string;
+  /** The GitHub Actions workflow of the job. */
+  workflow: string | null;
+  state: JobState;
+  startedAt: string | null;
+  completedAt: string | null;
+  url: string | null;
+}
+
 export interface PullRequestReport {
   repo: string;
   number: number;
@@ -139,6 +157,8 @@ export interface PullRequestReport {
     quota: number;
     /** The red reviewer checks: the review bot failed, not the change. `error` is the first error line of its log. */
     reviewerErrors: { check: string; error: string | null }[];
+    /** Each check of the head commit, in the order of GitHub. The counts above come from the same states. */
+    jobs: ReportJob[];
   };
   reviewers: {
     login: string;
@@ -237,7 +257,7 @@ function stateOf(snapshot: PullRequestSnapshot | undefined, summary: Summary | u
   return summary ? OVERALL_LABELS[summary.overall] : snapshot.status;
 }
 
-const NO_CHECKS = { passed: 0, failing: [], running: 0, skipped: 0, quota: 0, reviewerErrors: [] };
+const NO_CHECKS = { passed: 0, failing: [], running: 0, skipped: 0, quota: 0, reviewerErrors: [], jobs: [] };
 
 /** Builds the output of `boo --json`, in the order of the list: each stacked pull request after its base. */
 export function buildReport(
@@ -312,6 +332,14 @@ export function buildReport(
             skipped: summary.checks.skipped,
             quota: summary.checks.quota,
             reviewerErrors: summary.checks.reviewerErrors.map(({ check, error }) => ({ check, error: error ?? null })),
+            jobs: summary.checks.jobs.map(({ state, check }) => ({
+              name: check.name,
+              workflow: check.workflow ?? null,
+              state,
+              startedAt: check.startedAt ?? null,
+              completedAt: check.completedAt ?? null,
+              url: check.url ?? null,
+            })),
           }
         : NO_CHECKS,
       reviewers: (summary?.reviewers ?? []).map((reviewer) => ({

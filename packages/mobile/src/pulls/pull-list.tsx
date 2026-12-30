@@ -14,17 +14,13 @@ import type { Palette } from '../ui/theme';
 import { formatTime } from '../ui/time';
 import { useNow } from '../ui/use-now';
 import { usePalette } from '../ui/use-palette';
+import { ciView, jobView, unfinishedCounts } from './jobs';
 import { listView, liveBadge } from './list';
 import { useMergeToast } from './merge-toast';
 import { usePullsContext } from './pulls-context';
 import { PullRow } from './pull-row';
 import { triage, type Group } from './triage';
-import { reportKey } from './view';
-
-const routeOf = (report: PullRequestReport) => {
-  const [owner, repo] = report.repo.split('/');
-  return { owner: owner!, repo: repo!, number: String(report.number) };
-};
+import { reportKey, routeOf } from './view';
 
 /** The ghost of boo: its eyes are open, or closed when nothing needs the person. */
 export function Ghost({ palette, size, resting = false }: { palette: Palette; size: number; resting?: boolean }) {
@@ -133,6 +129,8 @@ export function PullList() {
     );
   else {
     const groups = triage(view.reports, now);
+    const ci = ciView(view.reports);
+    const ciCounts = ci ? unfinishedCounts(ci.jobs) : [];
     const counts: Record<Group, number> = {
       needs: groups.needs.length,
       ready: groups.ready.length,
@@ -214,6 +212,44 @@ export function PullList() {
             </Pressable>
           ))}
         </View>
+        {ci ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`CI: ${ciCounts.map(({ state, count }) => `${count} ${jobView(state).word}`).join(', ') || 'no job fails, runs or waits'}`}
+            accessibilityHint="Shows the jobs of each pull request"
+            onPress={() => router.push('/ci')}
+            style={({ pressed }) => [
+              styles.ci,
+              { backgroundColor: palette.surface, boxShadow: palette.cardShadow },
+              pressed && styles.pressed,
+            ]}
+          >
+            <Icon name="jobs" size={16} color={palette.muted} />
+            <Label weight={600} size={14} color={palette.text2}>
+              CI
+            </Label>
+            <View style={styles.ciCounts}>
+              {ciCounts.length === 0 ? (
+                <Label size={13} color={palette.muted}>
+                  nothing fails or runs
+                </Label>
+              ) : (
+                ciCounts.map(({ state, count }) => {
+                  const { icon, tone, word } = jobView(state);
+                  return (
+                    <View key={state} style={styles.ciCount}>
+                      <Icon name={icon} size={14} color={palette.tones[tone]} strokeWidth={2.6} />
+                      <Label weight={600} size={13} color={palette.tones[tone]}>
+                        {`${count} ${word}`}
+                      </Label>
+                    </View>
+                  );
+                })
+              )}
+            </View>
+            <Icon name="chevronRight" size={14} color={palette.muted} />
+          </Pressable>
+        ) : null}
         <ScrollView
           ref={scroll}
           style={styles.grow}
@@ -331,6 +367,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
+  ci: {
+    minHeight: 44,
+    marginHorizontal: 16,
+    marginBottom: 12,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  ciCounts: { flex: 1, minWidth: 0, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', columnGap: 12 },
+  ciCount: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   content: { paddingHorizontal: 16, paddingBottom: 20, gap: 16 },
   section: { gap: 6 },
   clear: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 14 },

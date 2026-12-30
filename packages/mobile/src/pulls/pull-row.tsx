@@ -4,6 +4,8 @@ import { accountAvatar, agentAvatar } from '../ui/avatars';
 import { Icon } from '../ui/icon';
 import { AvatarBadge, divider, Label, Pill, Pips, Well } from '../ui/kit';
 import { well, type Palette } from '../ui/theme';
+import { JobCells } from './job-cells';
+import { jobsOf, jobsWords } from './jobs';
 import {
   actionsOf,
   bestScore,
@@ -71,12 +73,15 @@ export function PullRow({ report, group, index, palette, at, now, onPress, onMer
   const tone = palette.tones[glyph.tone];
   const meta = rowMeta(report, group, at, now);
   const state = stateWords(report);
+  const jobs = jobsOf(report) ?? [];
+  const words = jobsWords(jobs);
   const spoken = [
     state,
     report.stalled && 'stalled',
     report.stale && 'stale',
     meta.replace(/^ · /, ''),
     report.title,
+    words && `checks: ${words}`,
     spokenPeople(report),
   ]
     .filter(Boolean)
@@ -158,9 +163,12 @@ export function PullRow({ report, group, index, palette, at, now, onPress, onMer
           {meta}
         </Label>
       </View>
-      <View style={styles.people}>
-        {compact ? null : <AgentMark report={report} palette={palette} />}
-        <ReviewerStack report={report} palette={palette} />
+      <View style={styles.side}>
+        <View style={styles.people}>
+          {compact ? null : <AgentMark report={report} palette={palette} />}
+          <ReviewerStack report={report} palette={palette} />
+        </View>
+        {words ? <JobCells jobs={jobs} palette={palette} size={6} max={20} /> : null}
       </View>
     </Pressable>
   );
@@ -190,6 +198,7 @@ const styles = StyleSheet.create({
   compactText: { gap: 1 },
   metaLine: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 1 },
   shrink: { flexShrink: 1 },
+  side: { alignItems: 'flex-end', gap: 8 },
   people: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   stack: { flexDirection: 'row', paddingLeft: 6 },
   overlap: { marginLeft: -6 },

@@ -183,6 +183,9 @@ report, and the marks and their tones from `packages/core/src/theme.ts`, which t
   scores and times, the checks with the names of the ones that fail, and the notes (merge policy,
   stall, stack, merge state, retries, CodeRabbit quota, stale read). **Open on GitHub** opens the
   pull request.
+- **CI**, under the three counts, gives the jobs of every open pull request. A tap opens the list, the
+  failing ones first, then the jobs of one pull request: the state, the duration, and the log on
+  GitHub. Each job is a square on the rows and in the details; a job that waits is an empty square.
 - A 401 on `/state` checks the session again (`GET /installations`): a session that the relay no
   longer knows signs out.
 - The login in the header opens the account: the relay, the install link of the App, and the

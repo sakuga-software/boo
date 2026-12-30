@@ -10,6 +10,7 @@ export interface IconShape {
 
 export const ICONS = {
   check: { d: 'M5 12.5l4.5 4.5L19 7.5' },
+  jobs: { d: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z' },
   x: { d: 'M6.5 6.5l11 11M17.5 6.5l-11 11' },
   pencil: { d: 'M4 20h4.5L19 9.5 14.5 5 4 15.5zM12.5 7l4.5 4.5' },
   warn: { d: 'M12 4L3 19.5h18zM12 10v4M12 17v.1' },

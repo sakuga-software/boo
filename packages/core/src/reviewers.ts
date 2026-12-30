@@ -37,6 +37,27 @@ export interface Check {
   id?: number;
   /** The first error line of the log of a failed reviewer check, if the tool read it. */
   error?: string;
+  /** When the check run started and ended. A commit status has no time. */
+  startedAt?: string;
+  completedAt?: string;
+  /** The page of the check: the log of the job for GitHub Actions. */
+  url?: string;
+}
+
+/** What a check says about the pull request, after the rules of `summarizeChecks`. */
+export type JobState =
+  | 'passed'
+  | 'failing'
+  | 'running'
+  | 'waiting'
+  | 'skipped'
+  | 'quota'
+  | 'reviewer error'
+  | 'cancelled';
+
+export interface Job {
+  state: JobState;
+  check: Check;
 }
 
 export type ReviewerStatus =
@@ -322,6 +343,8 @@ export interface ChecksSummary {
   cancelled: string[];
   /** The checks that report a quota refusal of a reviewer, and not a result on the code. */
   quota: number;
+  /** Each check with its state, in the order of GitHub. */
+  jobs: Job[];
 }
 
 /**
@@ -367,19 +390,32 @@ export function summarizeChecks(
     failedOnBase: [],
     cancelled: [],
     quota: 0,
+    jobs: [],
+  };
+  const stateOf = (check: Check): JobState => {
+    if (
+      QUOTA.test(check.description ?? '') ||
+      (check.state === 'failure' && refused.some((reviewer) => checkBelongsTo(check.name, reviewer.login)))
+    )
+      return 'quota';
+    if (check.state === 'success') return 'passed';
+    if (check.state === 'skipped') return 'skipped';
+    if (check.state === 'pending') return check.queued || check.wholeRun ? 'waiting' : 'running';
+    if (replacedByNewerRun(check, checks)) return 'cancelled';
+    return ofReviewer(check.name) ? 'reviewer error' : 'failing';
   };
   for (const check of checks) {
-    const quota =
-      QUOTA.test(check.description ?? '') ||
-      (check.state === 'failure' && refused.some((reviewer) => checkBelongsTo(check.name, reviewer.login)));
-    if (quota) summary.quota++;
-    else if (check.state === 'success') summary.passed++;
-    else if (check.state === 'skipped') summary.skipped++;
-    else if (check.state === 'pending') {
+    const state = stateOf(check);
+    summary.jobs.push({ state, check });
+    if (state === 'quota') summary.quota++;
+    else if (state === 'passed') summary.passed++;
+    else if (state === 'skipped') summary.skipped++;
+    else if (state === 'running') summary.pending++;
+    else if (state === 'waiting') {
       summary.pending++;
-      if (check.queued || check.wholeRun) summary.waiting++;
-    } else if (replacedByNewerRun(check, checks)) summary.cancelled.push(check.name);
-    else if (ofReviewer(check.name))
+      summary.waiting++;
+    } else if (state === 'cancelled') summary.cancelled.push(check.name);
+    else if (state === 'reviewer error')
       summary.reviewerErrors.push({ check: check.name, ...(check.error && { error: check.error }) });
     else {
       summary.failed.push(check.name);
