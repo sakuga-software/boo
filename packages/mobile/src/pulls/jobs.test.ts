@@ -57,6 +57,8 @@ test('a job that ended gives its duration, and a job that runs gives its time si
   assert.equal(jobTime(job('running', { completedAt: null }), now), 'for 10 min');
   assert.equal(jobTime(job('waiting', { completedAt: null }), now), undefined);
   assert.equal(jobTime(job('failing', { startedAt: null }), now), undefined);
+  assert.equal(jobTime(job('running', { startedAt: 'soon' }), now), undefined);
+  assert.equal(jobTime(job('failing', { completedAt: 'soon' }), now), undefined);
   assert.equal(jobTime(job('failing', { completedAt: '0001-01-01T00:00:00Z' }), now), undefined);
 });
 

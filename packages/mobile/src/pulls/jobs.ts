@@ -66,8 +66,8 @@ const clock = (ms: number) => {
 
 /** How long a job took (`1:12`), or how long it has run (`for 3 min`). */
 export function jobTime(job: ReportJob, now: Date): string | undefined {
-  if (!job.startedAt) return undefined;
-  const start = Date.parse(job.startedAt);
+  const start = Date.parse(job.startedAt ?? '');
+  if (Number.isNaN(start)) return undefined;
   if (job.state === 'running') return `for ${formatDuration(now.getTime() - start)}`;
   if (job.state === 'waiting' || job.state === 'skipped' || !job.completedAt) return undefined;
   const took = Date.parse(job.completedAt) - start;
