@@ -16,9 +16,11 @@ const CRITICAL_CHANGE = /\bcritical change \(([^()\n]{1,120})\)/gi;
 const CRITICAL = /\*\*CRITICAL\*\*(?:[ \t]*[—–:-]+[ \t]*([^\n]+))?/g;
 // Cubic writes "**Requires human review**: why".
 const HUMAN =
-  /(\S+[ \t]+)?\b(?:requires?|needs?)[ \t]+(?:a[ \t]+)?(?:human|manual)[ \t]+review\b(?:\**[ \t]*:[ \t]*\**([^\n]+))?/gi;
-const HUMAN_AFTER = /(\S+[ \t]+)?\b(?:human|manual)[ \t]+review[ \t]+(?:is[ \t]+)?(?:required|needed)\b/gi;
-const NOT = /^(?:not|no|never|without|longer|\w+n['’]t)[ \t]+$/i;
+  /((?:[^\s.;:!?]+[ \t]+){1,3})?\b(?:requires?|needs?)[ \t]+(?:a[ \t]+)?(?:human|manual)[ \t]+review\b(?:\**[ \t]*:[ \t]*\**([^\n]+))?/gi;
+const HUMAN_AFTER =
+  /((?:[^\s.;:!?]+[ \t]+){1,3})?\b(?:human|manual)[ \t]+review[ \t]+(?:is[ \t]+)?(?:required|needed)\b/gi;
+// The negation can come some words before: "does not really need human review".
+const NOT = /(?:^|\s)(?:not|no|never|without|\w+n['’]t)\s/i;
 
 function clean(text: string | undefined): string | null {
   const words = (text ?? '')

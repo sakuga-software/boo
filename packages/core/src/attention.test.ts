@@ -45,6 +45,7 @@ test('a review of a bot and a description can ask for a person, with a reason', 
     ],
   );
   assert.deepEqual(marks('This one needs human review'), [['human review', null]]);
+  assert.deepEqual(marks('This is not safe. It needs human review'), [['human review', null]]);
   assert.deepEqual(marks('A manual review is required.'), [['human review', null]]);
   assert.deepEqual(marks('Needs a human review\nNeeds human review: the prices'), [['human review', 'the prices']]);
 });
@@ -57,6 +58,8 @@ test('a sentence with the word critical, a negation or a quote in code is no mar
     "It doesn't require human review",
     'No human review is needed',
     'It no longer needs human review',
+    'It does not really need human review',
+    'It does not seem to need a human review',
     'The mark `**CRITICAL**` and `needs human review`',
     '```\nCritical change (payments)\n```',
   ])
