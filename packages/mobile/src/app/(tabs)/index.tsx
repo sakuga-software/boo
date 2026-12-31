@@ -2,19 +2,20 @@ import type { ReactNode } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { Ghost, PullList } from '../../pulls/pull-list';
+import { BlockHome } from '../../block/block-home';
+import { Ghost } from '../../pulls/pulls-frame';
 import { useRelayContext } from '../../relay/relay-context';
 import { Button } from '../../ui/button';
 import { font } from '../../ui/fonts';
 import { usePalette } from '../../ui/use-palette';
 
-// The home screen: the sign-in to the relay, then the list of the pull requests.
+// The home screen: the sign-in to the relay, then the block of the pull requests.
 export default function Home() {
   const palette = usePalette();
   const relay = useRelayContext();
   const router = useRouter();
   const { state } = relay;
-  if (state.status === 'signedIn') return <PullList />;
+  if (state.status === 'signedIn') return <BlockHome />;
 
   const text = { color: palette.text };
   const muted = [styles.muted, { color: palette.muted }];

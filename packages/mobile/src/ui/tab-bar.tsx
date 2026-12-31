@@ -12,12 +12,13 @@ import { usePalette } from './use-palette';
 type BottomTabBarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>['tabBar']>>[0];
 
 const TABS: Record<string, { label: string; icon: IconName }> = {
-  index: { label: 'Pulls', icon: 'tabPulls' },
+  index: { label: 'Block', icon: 'tabBlock' },
+  list: { label: 'List', icon: 'tabPulls' },
   activity: { label: 'Activity', icon: 'tabActivity' },
   settings: { label: 'Settings', icon: 'tabSettings' },
 };
 
-/** The bar of the three tabs, as the mockup draws it. A signed-out person sees no bar: only the sign-in. */
+/** The bar of the tabs, as the mockup draws it. A signed-out person sees no bar: only the sign-in. */
 export function TabBar({ state, navigation }: BottomTabBarProps) {
   const palette = usePalette();
   const insets = useSafeAreaInsets();
