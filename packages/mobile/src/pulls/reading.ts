@@ -52,8 +52,8 @@ const RISKY: readonly { test: RegExp; words: (count: number) => string }[] = [
   { test: /^\.github\/workflows\//, words: () => 'Changes the CI workflows' },
 ];
 
-/** The files are of a commit that the list does not have yet. */
-export const isNewer = (report: Pick<PullRequestReport, 'headSha'>, reading: { head: string }) =>
+/** The files and the list are not of the same commit: a push came, and one of the two is late. */
+export const headsDiffer = (report: Pick<PullRequestReport, 'headSha'>, reading: { head: string }) =>
   report.headSha !== reading.head;
 
 /** The scores of the reviewers on the head commit. A score of an older commit does not speak of this change. */
@@ -108,8 +108,9 @@ export function verdictOf(
     proofs.push({ icon: 'warn', tone: 'yellow', text: say(count) });
   }
 
-  const newer = reading !== undefined && isNewer(report, reading);
-  if (newer) proofs.unshift({ icon: 'warn', tone: 'yellow', text: 'A new commit came: its checks are not read yet' });
+  const differ = reading !== undefined && headsDiffer(report, reading);
+  if (differ)
+    proofs.unshift({ icon: 'warn', tone: 'yellow', text: 'A new commit came: boo does not have all of it yet' });
 
   const found = { proofs, ...(lowest && { score: lowest }) };
   if (report.state !== 'ready to merge' || blockers.length > 0) {
@@ -117,7 +118,7 @@ export function verdictOf(
     const wrong = proofs.some(({ tone }) => tone === 'red');
     return { title: 'Not ready to merge', tone: wrong ? 'red' : 'yellow', ...found };
   }
-  if (!reading || newer || !good || risky) return { title: 'Read it before you merge', tone: 'yellow', ...found };
+  if (!reading || differ || !good || risky) return { title: 'Read it before you merge', tone: 'yellow', ...found };
   return { title: 'Looks safe to merge', tone: 'green', ...found };
 }
 

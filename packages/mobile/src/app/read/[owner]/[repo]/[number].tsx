@@ -8,7 +8,7 @@ import { scoreTone } from '../../../../pulls/detail';
 import { usePullsContext } from '../../../../pulls/pulls-context';
 import {
   diffLines,
-  isNewer,
+  headsDiffer,
   noPatch,
   sortedMedia,
   verdictOf,
@@ -309,6 +309,12 @@ export default function ReadPull() {
       link.url,
     );
 
+  let notice: string | undefined;
+  if (report && reading && headsDiffer(report, reading))
+    notice = 'A new commit came, and boo does not have all of it yet. You can merge when it does.';
+  else if (reading && reading.head !== firstHead)
+    notice = 'A new commit came while you were reading. This is the new change.';
+
   let body: ReactNode;
   if (state.status === 'loading')
     body = (
@@ -332,10 +338,10 @@ export default function ReadPull() {
   else
     body = (
       <>
-        {state.reading.head !== firstHead ? (
+        {notice ? (
           <Notice palette={palette} icon="warn">
             <Label size={14} color={palette.noticeText} lines={3}>
-              A new commit came while you were reading. This is the new change.
+              {notice}
             </Label>
           </Notice>
         ) : null}
@@ -392,7 +398,7 @@ export default function ReadPull() {
           </Label>
         ) : null}
       </ScrollView>
-      {report?.state === 'ready to merge' && reading && !isNewer(report, reading) ? (
+      {report?.state === 'ready to merge' && reading && !headsDiffer(report, reading) ? (
         <View
           style={[
             styles.bar,

@@ -180,6 +180,9 @@ The key `quiet` of the settings holds the pushes of a user:
   the counts of lines and the patch. The relay keeps no patch. It gives the first 300 files
   (`moreFiles` says that there are more), 24,000 characters of each patch and 600,000 in all. `cut` says
   that a patch is not complete. A binary file has `"patch": null`.
+- After a push, `body` and `media` can be older than `files` until the relay reads the pull request again. The
+  list of `GET /state` is then late too: its `headSha` is not `head`. The phone compares the two, says that a
+  commit came, and gives no merge button until they are the same.
 - `head` is the head commit of these files. The phone gives it to `POST /merge`: GitHub refuses the merge
   if a push came after the read.
 - A repository that the user does not read, or a pull request that the relay does not follow, gets 404
