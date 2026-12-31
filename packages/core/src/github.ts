@@ -83,7 +83,7 @@ const reviewFields = (lineComments?: boolean) =>
 const COMMENT_FIELDS =
   'databaseId author { login __typename } body createdAt updatedAt reactionGroups { content reactors(first: 50) { totalCount nodes { __typename ... on Bot { login } ... on User { login } } } }';
 const CONTEXT_FIELDS =
-  '__typename ... on CheckRun { databaseId name status conclusion checkSuite { workflowRun { databaseId workflow { name } } } } ... on StatusContext { context state description }';
+  '__typename ... on CheckRun { databaseId name status conclusion startedAt completedAt detailsUrl checkSuite { workflowRun { databaseId workflow { name } } } } ... on StatusContext { context state description targetUrl }';
 const OLDER = 'pageInfo { hasPreviousPage startCursor }';
 const NEWER = 'pageInfo { hasNextPage endCursor }';
 const PULL = 'repository(owner: $owner, name: $name) { pullRequest(number: $number)';
@@ -209,9 +209,18 @@ type ContextNode =
       name: string;
       status: string;
       conclusion: string | null;
+      startedAt?: string | null;
+      completedAt?: string | null;
+      detailsUrl?: string | null;
       checkSuite?: { workflowRun: { databaseId: number; workflow: { name: string } } | null } | null;
     }
-  | { __typename: 'StatusContext'; context: string; state: string; description: string | null };
+  | {
+      __typename: 'StatusContext';
+      context: string;
+      state: string;
+      description: string | null;
+      targetUrl?: string | null;
+    };
 
 interface PullRequestNode {
   title?: string;
@@ -336,6 +345,9 @@ function checkState(node: ContextNode): CheckState {
   return node.conclusion === 'SKIPPED' ? 'skipped' : 'failure';
 }
 
+// An app chooses the URL of its check, and a client opens it: only a web page is safe.
+const pageOf = (url: string | null | undefined) => (url?.startsWith('https://') ? { url } : {});
+
 const STARTED = new Set(['IN_PROGRESS', 'COMPLETED']);
 
 function toCheck(node: ContextNode): Check {
@@ -345,6 +357,7 @@ function toCheck(node: ContextNode): Check {
       state: checkState(node),
       ...(node.description && { description: node.description }),
       ...(node.state === 'EXPECTED' && { queued: true }),
+      ...pageOf(node.targetUrl),
     };
   }
   const run = node.checkSuite?.workflowRun;
@@ -355,6 +368,9 @@ function toCheck(node: ContextNode): Check {
     ...(run && { workflow: run.workflow.name, run: run.databaseId }),
     ...(node.conclusion === 'CANCELLED' && { cancelled: true }),
     ...(node.databaseId !== undefined && { id: node.databaseId }),
+    ...(node.startedAt && { startedAt: node.startedAt }),
+    ...(node.completedAt && { completedAt: node.completedAt }),
+    ...pageOf(node.detailsUrl),
   };
 }
 

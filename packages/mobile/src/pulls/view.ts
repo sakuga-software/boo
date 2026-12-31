@@ -100,3 +100,9 @@ export const reviewerChips = (reviewers: PullRequestReport['reviewers']): Review
 
 /** The key of a row: `owner/name#number`, as `keyOf` of core. */
 export const reportKey = (report: Pick<PullRequestReport, 'repo' | 'number'>) => `${report.repo}#${report.number}`;
+
+/** The parameters of the routes of a pull request. */
+export const routeOf = (report: Pick<PullRequestReport, 'repo' | 'number'>) => {
+  const [owner, repo] = report.repo.split('/');
+  return { owner: owner!, repo: repo!, number: String(report.number) };
+};

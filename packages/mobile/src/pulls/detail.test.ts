@@ -36,6 +36,7 @@ test('the tones follow the terminal: green and red counts, the tone of a score',
 test('failing checks give their names, and a red reviewer check says that the bot failed', () => {
   const item = report({
     checks: {
+      jobs: [],
       passed: 2,
       failing: ['test (ubuntu)', 'kento'],
       running: 1,

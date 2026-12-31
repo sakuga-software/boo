@@ -17,7 +17,7 @@ export function report(patch: Partial<PullRequestReport> = {}): PullRequestRepor
     mergedBy: null,
     mergedAt: null,
     error: null,
-    checks: { passed: 3, failing: [], running: 0, skipped: 0, quota: 0, reviewerErrors: [] },
+    checks: { passed: 3, failing: [], running: 0, skipped: 0, quota: 0, reviewerErrors: [], jobs: [] },
     reviewers: [
       {
         login: 'kento-review[bot]',

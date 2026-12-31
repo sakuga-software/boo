@@ -36,7 +36,7 @@ const report = (number: number, patch: Partial<PullRequestReport> = {}): PullReq
   mergedBy: null,
   mergedAt: null,
   error: null,
-  checks: { passed: 2, failing: [], running: 0, skipped: 0, quota: 0, reviewerErrors: [] },
+  checks: { passed: 2, failing: [], running: 0, skipped: 0, quota: 0, reviewerErrors: [], jobs: [] },
   reviewers: [],
   stack: { parent: null, position: 1, size: 1, restack: null },
   agent: { kind: null, session: null, subAgent: null, sessionState: 'none', cloudSession: null },

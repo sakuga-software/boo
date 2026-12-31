@@ -260,6 +260,12 @@ test('a red check of a refused reviewer and a status that names a quota are quot
     failedOnBase: [],
     cancelled: [],
     quota: 2,
+    jobs: [
+      { state: 'quota', check: checks[0] },
+      { state: 'quota', check: checks[1] },
+      { state: 'failing', check: checks[2] },
+      { state: 'passed', check: checks[3] },
+    ],
   });
 });
 
@@ -273,6 +279,10 @@ test('a pending check that did not start counts as waiting, and a queued workflo
   ];
   const summary = summarizeChecks(checks, []);
   assert.deepEqual([summary.pending, summary.waiting, summary.failed.length, summary.passed], [3, 2, 1, 1]);
+  assert.deepEqual(
+    summary.jobs.map(({ state }) => state),
+    ['running', 'waiting', 'waiting', 'failing', 'passed'],
+  );
 });
 
 const ciCheck = (name: string, run: number, state: Check['state'], cancelled = false): Check => ({
@@ -293,6 +303,10 @@ test('a check of a cancelled run does not fail if a newer run of the same workfl
   const summary = summarize(facts({ checks }));
   assert.deepEqual(summary.checks.failed, []);
   assert.deepEqual(summary.checks.cancelled, ['e2e', 'lint']);
+  assert.deepEqual(
+    summary.checks.jobs.map(({ state }) => state),
+    ['cancelled', 'passed', 'cancelled', 'running'],
+  );
   assert.notEqual(summary.overall, 'checks failing');
 });
 
@@ -558,7 +572,15 @@ test('the snapshot restores the bot suffix and marks the thread replies', () => 
                   { __typename: 'CheckRun', name: 'lint', status: 'IN_PROGRESS', conclusion: null },
                   { __typename: 'CheckRun', name: 'build', status: 'QUEUED', conclusion: null },
                   { __typename: 'StatusContext', context: 'deploy', state: 'EXPECTED', description: null },
-                  { __typename: 'CheckRun', name: 'test', status: 'COMPLETED', conclusion: 'TIMED_OUT' },
+                  {
+                    __typename: 'CheckRun',
+                    name: 'test',
+                    status: 'COMPLETED',
+                    conclusion: 'TIMED_OUT',
+                    startedAt: ago(9),
+                    completedAt: ago(4),
+                    detailsUrl: 'https://github.com/acme/web/actions/runs/1/job/2',
+                  },
                   {
                     __typename: 'CheckRun',
                     name: 'e2e',
@@ -571,6 +593,7 @@ test('the snapshot restores the bot suffix and marks the thread replies', () => 
                     context: 'CodeRabbit',
                     state: 'SUCCESS',
                     description: 'Review rate limited',
+                    targetUrl: 'javascript:alert(1)',
                   },
                 ],
               },
@@ -623,7 +646,13 @@ test('the snapshot restores the bot suffix and marks the thread replies', () => 
     { name: 'lint', state: 'pending' },
     { name: 'build', state: 'pending', queued: true },
     { name: 'deploy', state: 'pending', queued: true },
-    { name: 'test', state: 'failure' },
+    {
+      name: 'test',
+      state: 'failure',
+      startedAt: ago(9),
+      completedAt: ago(4),
+      url: 'https://github.com/acme/web/actions/runs/1/job/2',
+    },
     { name: 'e2e', state: 'failure', workflow: 'CI', run: 41, cancelled: true },
     { name: 'CodeRabbit', state: 'success', description: 'Review rate limited' },
   ]);

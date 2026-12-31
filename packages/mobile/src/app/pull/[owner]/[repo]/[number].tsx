@@ -6,8 +6,11 @@ import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { blockersOf, mainAction, targetUrl, type Blocker, type Target } from '../../../../pulls/blockers';
 import { detailSections } from '../../../../pulls/detail';
+import { JobCells } from '../../../../pulls/job-cells';
+import { jobsOf, jobsTone, jobsWords, type ReportJob } from '../../../../pulls/jobs';
 import { usePullsContext } from '../../../../pulls/pulls-context';
 import { failedChecks, headTime, reviewerGlyph, reviewerWords, shortName, stateGlyph } from '../../../../pulls/triage';
+import { routeOf } from '../../../../pulls/view';
 import { useRelayContext } from '../../../../relay/relay-context';
 import { accountAvatar, agentAvatar } from '../../../../ui/avatars';
 import { Icon } from '../../../../ui/icon';
@@ -158,6 +161,33 @@ function Reviewers({ report, palette, now }: { report: PullRequestReport; palett
   );
 }
 
+/** The jobs of the pull request, as squares and words. A tap shows the list. */
+function Jobs({ jobs, palette, onOpen }: { jobs: readonly ReportJob[]; palette: Palette; onOpen: () => void }) {
+  const words = jobsWords(jobs) ?? `${jobs.length} skipped`;
+  return (
+    <Section palette={palette} title="Checks">
+      <Card palette={palette}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Checks: ${words}`}
+          accessibilityHint="Shows each job"
+          onPress={onOpen}
+          style={({ pressed }) => [styles.jobs, pressed && styles.pressed]}
+        >
+          <View style={[styles.grow, styles.jobsText]}>
+            <JobCells jobs={jobs} palette={palette} size={12} max={36} />
+            <Label weight={600} size={14} color={palette.tones[jobsTone(jobs)]}>
+              {words}
+            </Label>
+          </View>
+          <Icon name="chevronRight" size={14} color={palette.muted} />
+        </Pressable>
+      </Card>
+    </Section>
+  );
+}
+
+// For a relay older than the jobs: it gives the names of the failing checks only.
 function Checks({ report, palette, onOpen }: { report: PullRequestReport; palette: Palette; onOpen: () => void }) {
   const { checks } = report;
   const failed = failedChecks(checks);
@@ -265,6 +295,13 @@ export default function PullDetail() {
       ({ label }) => label === 'notes' || label === 'merged',
     );
     const main = mainAction(blockers);
+    const jobs = jobsOf(report);
+    let checks: ReactNode = null;
+    if (!jobs) checks = <Checks report={report} palette={palette} onOpen={() => open('checks')} />;
+    else if (jobs.length > 0) {
+      const showJobs = () => router.push({ pathname: '/checks/[owner]/[repo]/[number]', params: routeOf(report) });
+      checks = <Jobs jobs={jobs} palette={palette} onOpen={showJobs} />;
+    }
     body = (
       <>
         <View style={styles.head}>
@@ -338,7 +375,7 @@ export default function PullDetail() {
         ) : null}
         <AgentCard report={report} palette={palette} />
         {left || report.error ? null : <Reviewers report={report} palette={palette} now={now} />}
-        {left || report.error ? null : <Checks report={report} palette={palette} onOpen={() => open('checks')} />}
+        {left || report.error ? null : checks}
         {notes.length > 0 ? (
           <Section palette={palette} title="Notes">
             <Card palette={palette} style={styles.notes}>
@@ -484,6 +521,15 @@ const styles = StyleSheet.create({
   status: { height: 24, paddingHorizontal: 8, borderRadius: 7, justifyContent: 'center' },
   reviewer: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 12, paddingRight: 14 },
   ago: { width: 30, textAlign: 'right' },
+  jobs: {
+    minHeight: 60,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+  },
+  jobsText: { gap: 9 },
   checks: { paddingTop: 12, paddingBottom: 4, paddingLeft: 12, paddingRight: 14, gap: 6 },
   segments: { flexDirection: 'row', gap: 3 },
   segment: { flex: 1, height: 6, borderRadius: 3 },

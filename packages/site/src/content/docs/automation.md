@@ -22,7 +22,24 @@ needs no `COLUMNS` and no clean-up. For a stream of changes, use `--watch --even
   "mergedBy": null,
   "mergedAt": null,
   "error": null,
-  "checks": { "passed": 8, "failing": ["Migrations"], "running": 0, "skipped": 1, "quota": 0, "reviewerErrors": [] },
+  "checks": {
+    "passed": 8,
+    "failing": ["Migrations"],
+    "running": 0,
+    "skipped": 1,
+    "quota": 0,
+    "reviewerErrors": [],
+    "jobs": [
+      {
+        "name": "Migrations",
+        "workflow": "CI",
+        "state": "failing",
+        "startedAt": "2026-10-24T11:50:00Z",
+        "completedAt": "2026-10-24T11:51:12Z",
+        "url": "https://github.com/acme/web/actions/runs/1/job/2"
+      }
+    ]
+  },
   "reviewers": [
     {
       "login": "greptile-apps[bot]",
@@ -77,7 +94,7 @@ needs no `COLUMNS` and no clean-up. For a stream of changes, use `--watch --even
 | `stalled`, `idleMinutes`      | `stalled` is `true` for a stalled pull request (see [Stalled pull requests](../agents/#stalled-pull-requests)). `idleMinutes` gives the minutes since the commit time of the head commit, or `null`.                                                                                                                                                                                                                                                                                                                                                                                               |
 | `mergedBy`, `mergedAt`        | The login that merged the pull request (a GitHub App ends with `[bot]`), and the time of the merge. `null` if it is not merged.                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `headSha`, `base`             | The head commit and the base branch. `null` if GitHub did not answer.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `checks`                      | The counts of the checks of the head commit, and the names of the checks that fail. `quota` counts the checks of a reviewer that refused for quota: they do not fail. `reviewerErrors` lists the red checks of `reviewerChecks` as `{ "check", "error" }`, with the first error line of the log or `null`; they stay in `failing`.                                                                                                                                                                                                                                                                 |
+| `checks`                      | The counts of the checks of the head commit, and the names of the checks that fail. `quota` counts the checks of a reviewer that refused for quota: they do not fail. `reviewerErrors` lists the red checks of `reviewerChecks` as `{ "check", "error" }`, with the first error line of the log or `null`; they stay in `failing`. `jobs` lists each check, with its `state` (`passed`, `failing`, `running`, `waiting`, `skipped`, `quota`, `reviewer error`, or `cancelled` for a run that a newer one replaces), its times and its page. A commit status has no time.                           |
 | `reviewers[].mark`            | `approved`, `changes requested`, `commented`, `reviewing`, `quota`, `to retry`, `requested`, `stale` (an older commit only), `skipped` or `paused`.                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `reviewers[].onHead`          | `true` if the last review of the reviewer covers the head commit.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `reviewers[].verdict`         | The verdict that stands over all the commits, or `null`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
