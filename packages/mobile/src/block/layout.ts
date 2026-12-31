@@ -60,7 +60,8 @@ export function extentOf(places: Iterable<Place>): Extent {
   return extent;
 }
 
-const COST = { floor: 100, hole: 35, disorder: 40 };
+// On a very uneven top, a wide piece can have no place where half of it is held: then one cell is enough.
+const COST = { floor: 100, hole: 35, disorder: 40, weak: 10_000 };
 
 /** A piece that passes the ground a little is good. Far from it, the pieces would make an arm. */
 const outCost = (cells: number) => (cells > 0 ? 25 * cells - 55 : 0);
@@ -90,9 +91,10 @@ export function placeOf(face: Face, seed: number, places: readonly Place[], n: n
           for (let up = y; up < top && free; up++) free = !used.has(cell(i, up));
           if (y === 0 ? i >= 0 : used.has(cell(i, y - 1))) held++;
         }
-        if (!free || held === 0 || held * 2 < width || -at > overhangOf(n, y)) continue;
+        if (!free || held === 0 || -at > overhangOf(n, y)) continue;
         const disorder = (at * 5 + y * 3 + (side === 'front' ? 6 : 0) + seed * 11 + 7 * n) % 7;
-        const cost = y * COST.floor + (width - held) * COST.hole + outCost(-at) + disorder * COST.disorder;
+        const weak = held * 2 < width ? COST.weak : 0;
+        const cost = weak + y * COST.floor + (width - held) * COST.hole + outCost(-at) + disorder * COST.disorder;
         if (best && cost >= best.cost) continue;
         const lo: Cell = side === 'front' ? [at, y, n - 1] : [0, y, at];
         const hi: Cell = side === 'front' ? [at + width, y + height, n] : [n, y + height, at + width];
