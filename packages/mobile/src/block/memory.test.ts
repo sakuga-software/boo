@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { report } from '../pulls/report-fixture';
 import { awayWords, parseBlock, restoreWorld, saveBlock } from './memory';
-import { keptMerges, mergedOn, withMerges } from './merged';
+import { keptMerges, mergedOn, withMerges, withSaved } from './merged';
 import {
   arrangeWorld,
   createWorld,
@@ -77,14 +77,14 @@ test('a file that is not a block gives none', () => {
 
 test('the words of a visit say what changed since the last one', () => {
   const saved = saveBlock(createWorld(items(4), SCREEN), new Date(NOW.getTime() - 3_600_000));
+  const mergedAt = new Date(NOW.getTime() - 60_000).toISOString();
   const next = [
-    item(1, { kind: 'merged' }),
+    item(1, { kind: 'merged', mergedAt }),
     item(2, { kind: 'needs' }),
-    item(3),
-    item(4),
-    item(5),
-    item(6),
-    item(7, { kind: 'merged' }),
+    ...items(4, 3),
+    item(7, { kind: 'merged', mergedAt }),
+    // It comes back in the block because there is room for it.
+    item(8, { kind: 'merged', mergedAt: '2026-12-29T10:00:00Z' }),
   ];
   assert.equal(awayWords(saved, next, NOW), '2 merged, 2 new, 1 now needs you');
   assert.equal(awayWords(saved, items(4), NOW), undefined);
@@ -120,13 +120,40 @@ test('with many pieces, the oldest merges leave first, and some always stay', ()
     Array.from({ length: 80 }, (_, index) => merge(index + 1, 25 + (index % 7))),
   );
   const kept = keptMerges(many, 34, NOW);
-  assert.equal(kept.length, 30);
-  assert.ok(kept.every(({ mergedAt }) => new Date(mergedAt).getDate() >= 29));
+  // 80 merges and room for 30: five groups of 12 leave.
+  assert.equal(kept.length, 20);
   assert.ok(
     kept.every((one, index) => index === 0 || one.mergedAt >= kept[index - 1]!.mergedAt),
     'the oldest is the first',
   );
-  assert.equal(keptMerges(many, 200, NOW).length, 12);
+  assert.ok(keptMerges(many, 200, NOW).length >= 12);
+
+  // The next merges do not make the oldest one leave each time: the base does not move.
+  const first = keptMerges(many, 34, NOW)[0]!.key;
+  const more = withMerges(many, [merge(91, 31), merge(92, 31), merge(93, 31)]);
+  assert.equal(keptMerges(more, 34, NOW)[0]!.key, first);
+});
+
+test('with no history, the merges of the saved block stay, and a piece that is in no list too', () => {
+  const list = [...items(10), item(50, { kind: 'merged', mergedAt: merge(50, 30).mergedAt })];
+  const world = createWorld(list, SCREEN);
+  const saved = parseBlock(JSON.stringify(saveBlock(world, NOW)))!;
+  const known = withSaved(new Map(), saved.pieces);
+  assert.deepEqual(
+    [...known.values()].map(({ repo, number, lines }) => [repo, number, lines]),
+    [['acme/web', 50, item(50).lines]],
+  );
+  assert.equal(withSaved(known, saved.pieces), known);
+
+  // The number 4 left the list: it is merged or closed, and the phone does not know it yet.
+  const before = placesOf(world);
+  const now = list.filter(({ seed }) => seed !== 4);
+  syncWorld(world, now, true);
+  rest(world);
+  assert.deepEqual(placesOf(world), before);
+  syncWorld(world, now);
+  rest(world);
+  assert.equal(world.bodies.length, 10);
 });
 
 test('a merge moves no piece, also when its size is not known any more', () => {

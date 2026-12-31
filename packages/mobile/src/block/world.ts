@@ -30,6 +30,8 @@ export interface Item {
   seed: number;
   /** The last commit is of the last hour, or older than a day: the piece is brighter, or darker. */
   pace?: 'fast' | 'slow';
+  /** For a merged pull request. */
+  mergedAt?: string;
   /** The person hides it: the piece stays at its place, almost clear, so nothing moves. */
   ghost?: boolean;
 }
@@ -230,21 +232,24 @@ function aimAtBlock(world: World): void {
 
 /**
  * Gives the new list to the block. A new pull request falls on it, one that left the list leaves, and one
- * that changes its state changes its color and goes in or out.
+ * that changes its state changes its color and goes in or out. `partial`: the list misses some merges, so a
+ * piece that is not in it stays.
  */
-export function syncWorld(world: World, items: readonly Item[]): void {
+export function syncWorld(world: World, items: readonly Item[], partial = false): void {
   if (staying(world).length === 0) world.n = groundFor(items, world.screen);
   const next = new Map(items.map((item) => [item.key, item]));
   for (const body of staying(world)) {
     const item = next.get(body.key);
     // A pull request that grew leaves its place, then falls again with its new size. A merge moves nothing.
     const grew = item && item.kind !== 'merged' && cubesOf(item.lines) !== cubesOf(body.lines);
+    if (!item && partial) continue;
     if (!item || grew) {
       body.leaves = true;
       continue;
     }
     body.kind = item.kind;
     if (item.kind !== 'merged') body.lines = item.lines;
+    if (item.mergedAt) body.mergedAt = item.mergedAt;
     body.ghost = item.ghost ?? false;
     if (item.glyph) body.glyph = item.glyph;
     else delete body.glyph;

@@ -56,7 +56,7 @@ function ShapePath({ shape, scheme }: { shape: Shape; scheme: Palette['scheme'] 
     return (
       <Path
         d={d}
-        stroke={colors.glyph}
+        stroke={paint.kind === 'needs' ? '#FFFFFF' : colors.glyph}
         strokeWidth={line}
         strokeLinecap="round"
         strokeLinejoin="round"
@@ -106,6 +106,7 @@ export function BlockView({
   onHold,
   arrangement,
   saved,
+  partial,
   onRest,
 }: {
   /** Undefined: the list is not complete yet, and the block waits. */
@@ -121,6 +122,8 @@ export function BlockView({
   arrangement: number;
   /** The block that the person left: it shows first, then the changes come. */
   saved: SavedBlock | undefined;
+  /** The list misses some merges: a piece that is not in it stays. */
+  partial: boolean;
   /** The block does not move any more. */
   onRest: (world: World) => void;
 }) {
@@ -191,7 +194,7 @@ export function BlockView({
     if (!items) return;
     const sync = () => {
       if (state.arrangement !== arrangement) arrangeWorld(world, items);
-      else syncWorld(world, items);
+      else syncWorld(world, items, partial);
       state.arrangement = arrangement;
       state.synced = true;
       run();
@@ -199,7 +202,7 @@ export function BlockView({
     if (wait === 0) return sync();
     const timer = setTimeout(sync, wait);
     return () => clearTimeout(timer);
-  }, [items, width, height, arrangement, saved, run]);
+  }, [items, width, height, arrangement, saved, partial, run]);
 
   const start = ({ nativeEvent }: GestureResponderEvent) => {
     engine.current.finger = [nativeEvent.pageX, nativeEvent.pageY];
@@ -228,7 +231,8 @@ export function BlockView({
     engine.current.dragged = false;
     onHold(false);
     run();
-    if (wasDragged) return faceLater();
+    faceLater();
+    if (wasDragged) return;
     const key = pieceAt(scene.targets, [nativeEvent.locationX, nativeEvent.locationY]);
     if (key) onOpen(key);
   };

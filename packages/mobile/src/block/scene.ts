@@ -11,7 +11,7 @@ export interface Shape {
   key: string;
   d: string;
   /** `gap`: the dark line around a piece. A number: the light of the face. */
-  paint: { type: 'gap' } | { type: 'face'; kind: Kind; light: number } | { type: 'glyph' };
+  paint: { type: 'gap' } | { type: 'face'; kind: Kind; light: number } | { type: 'glyph'; kind: Kind };
   opacity: number;
   line: number;
 }
@@ -324,7 +324,13 @@ export function sceneOf(world: World): Scene {
         });
     if (mark && body.glyph) {
       const d = glyphPath(mark, body.glyph);
-      shapes.push({ ...common, id: `${id}:glyph`, d, paint: { type: 'glyph' }, line: camera.size * 0.1 });
+      shapes.push({
+        ...common,
+        id: `${id}:glyph`,
+        d,
+        paint: { type: 'glyph', kind: body.kind },
+        line: camera.size * 0.1,
+      });
     }
     start = end;
   }

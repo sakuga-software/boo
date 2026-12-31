@@ -1,57 +1,82 @@
 import type { PullRequestReport } from '@sakuga-software/boo-core/report';
-import { useEffect, useState } from 'react';
-import { readDay, shiftDate } from '../day/day';
+import { useEffect, useMemo, useState } from 'react';
+import { readDay, shiftDate, type MergedPull } from '../day/day';
 import { phoneZone } from '../quiet/quiet';
 import { useRelayContext } from '../relay/relay-context';
-import { MERGED_DAYS, mergedReports, withMerges, type MergedItem } from './merged';
+import { MERGED_DAYS, mergedReports, withMerges, withSaved, type MergedItem } from './merged';
+import type { Item } from './world';
 
 /** The block does not wait longer than this for the history. */
 const WAIT_MS = 3_000;
+const RETRY_MS = 30_000;
 
 const NONE: ReadonlyMap<string, MergedItem> = new Map();
 
+/** What the phone read for one login: the merges of the history, and the ones that the list had. */
+interface Read {
+  owner: string | undefined;
+  history: readonly MergedPull[];
+  listed: ReadonlyMap<string, MergedItem>;
+  complete: boolean;
+}
+
 /**
- * The merges of the last days, from the history of the relay (`GET /state/day`) and from the list. `today`
- * is the date on the phone. `ready`: the history is read, or it takes too long to wait for it. A day that the relay does not give changes nothing: the next read tries again.
+ * The merges of the last days: from the history of the relay (`GET /state/day`), from the list, and from the
+ * block that the person left (`saved`). `today` is the date on the phone.
+ *
+ * - `complete`: the relay gave every day. Before that, a pull request that is not in the list can be a merge
+ *   that the phone does not know, so its piece must stay.
+ * - `ready`: the history is complete, or it takes too long to wait for it.
  */
 export function useMerged(
   reports: readonly PullRequestReport[],
   today: string,
-): { merges: ReadonlyMap<string, MergedItem>; ready: boolean } {
+  saved: readonly Item[] | undefined,
+): { merges: ReadonlyMap<string, MergedItem>; ready: boolean; complete: boolean } {
   const relay = useRelayContext();
   const connection = relay.state.status === 'signedIn' ? relay.state.connection : undefined;
   const owner = connection && `${connection.url} ${connection.login}`;
-  const [known, setKnown] = useState<{ owner?: string; merges: ReadonlyMap<string, MergedItem> }>({ merges: NONE });
+  const [read, setRead] = useState<Read>({ owner, history: [], listed: NONE, complete: false });
+  const [late, setLate] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const mine = read.owner === owner ? read : undefined;
 
-  const [ready, setReady] = useState(false);
+  // The relay takes a merge out of its list some minutes later: the phone keeps it.
+  const listed = withMerges(mine?.listed ?? NONE, mergedReports(reports));
+  if (!mine || mine.listed !== listed)
+    setRead({ owner, history: mine?.history ?? [], listed, complete: mine?.complete ?? false });
 
-  // The merges of the list come at once, before the history has them.
-  const merges = withMerges(known.owner === owner ? known.merges : NONE, mergedReports(reports));
+  useEffect(() => {
+    const timer = setTimeout(() => setLate(true), WAIT_MS);
+    return () => clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     if (!connection) return;
     let current = true;
-    const timer = setTimeout(() => setReady(true), WAIT_MS);
+    let timer: ReturnType<typeof setTimeout> | undefined;
     void (async () => {
-      for (let day = 0; day < MERGED_DAYS && current; day++) {
-        const read = await readDay(connection, fetch, shiftDate(today, -day), phoneZone());
+      const history: MergedPull[] = [];
+      for (let day = 0; day < MERGED_DAYS; day++) {
+        const answer = await readDay(connection, fetch, shiftDate(today, -day), phoneZone());
         if (!current) return;
-        if (read.status !== 'ok') break;
-        setKnown((before) => {
-          const start = before.owner === owner ? before.merges : NONE;
-          const next = withMerges(start, read.value.merged);
-          return next === start && before.owner === owner ? before : { ...(owner && { owner }), merges: next };
-        });
+        if (answer.status !== 'ok') {
+          timer = setTimeout(() => setAttempt((count) => count + 1), RETRY_MS);
+          return;
+        }
+        history.push(...answer.value.merged);
       }
-      if (current) setReady(true);
+      setRead((before) => ({ owner, history, listed: before.owner === owner ? before.listed : NONE, complete: true }));
     })();
     return () => {
       current = false;
       clearTimeout(timer);
     };
-  }, [connection, owner, today]);
+  }, [connection, owner, today, attempt]);
 
-  // A merge of the list stays known after the relay takes it out of the list.
-  if (known.owner !== owner || known.merges !== merges) setKnown({ ...(owner && { owner }), merges });
-  return { merges, ready };
+  const history = mine?.history;
+  // The size that the block already shows comes first, so a piece never changes.
+  const merges = useMemo(() => withMerges(withSaved(listed, saved ?? []), history ?? []), [listed, saved, history]);
+  const complete = mine?.complete ?? false;
+  return { merges, ready: complete || late, complete };
 }

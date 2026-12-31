@@ -44,14 +44,40 @@ export function withMerges(
 export const mergedReports = (reports: readonly PullRequestReport[]) =>
   reports.filter(({ state }) => state === 'merged');
 
+/** The merges of a block that the person left. The history of the relay can be late, or not come at all. */
+export function withSaved(
+  known: ReadonlyMap<string, MergedItem>,
+  pieces: readonly Item[],
+): ReadonlyMap<string, MergedItem> {
+  const next = new Map(known);
+  for (const { key, kind, lines, family, seed, mergedAt } of pieces) {
+    if (kind !== 'merged' || !mergedAt || next.has(key)) continue;
+    const at = key.lastIndexOf('#');
+    next.set(key, {
+      key,
+      kind,
+      lines,
+      family,
+      seed,
+      mergedAt,
+      repo: key.slice(0, at),
+      number: Number(key.slice(at + 1)),
+    });
+  }
+  return next.size === known.size ? known : next;
+}
+
+/** The merges leave by groups: one by one, each new piece would make the whole block fall. */
+const GROUP = 12;
+
 /** The merges that stay in a block with `open` other pieces, the oldest first: they are the base of the block. */
 export function keptMerges(known: ReadonlyMap<string, MergedItem>, open: number, now: Date): MergedItem[] {
   const first = new Date(now.getFullYear(), now.getMonth(), now.getDate() - MERGED_DAYS + 1).getTime();
-  return [...known.values()]
+  const merges = [...known.values()]
     .filter(({ mergedAt }) => Date.parse(mergedAt) >= first)
-    .sort((a, b) => Date.parse(b.mergedAt) - Date.parse(a.mergedAt) || (a.key < b.key ? -1 : 1))
-    .slice(0, Math.max(MIN_MERGED, MAX_PIECES - open))
-    .reverse();
+    .sort((a, b) => Date.parse(a.mergedAt) - Date.parse(b.mergedAt) || (a.key < b.key ? -1 : 1));
+  const over = merges.length - Math.max(MIN_MERGED + GROUP, MAX_PIECES - open);
+  return over > 0 ? merges.slice(Math.ceil(over / GROUP) * GROUP) : merges;
 }
 
 export const mergedOn = (known: ReadonlyMap<string, MergedItem>, date: string): number =>

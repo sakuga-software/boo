@@ -1,6 +1,6 @@
 import type { PullRequestReport } from '@sakuga-software/boo-core/report';
 import { useRouter } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import type { ListView } from '../pulls/list';
 import { CiRow, Ghost, PullsFrame } from '../pulls/pulls-frame';
@@ -15,14 +15,13 @@ import { dateOf } from '../day/day';
 import { useNow } from '../ui/use-now';
 import { usePalette } from '../ui/use-palette';
 import { BlockView, PIECE_COLORS } from './block-view';
-import { awayWords } from './memory';
 import { keptMerges, mergedOn } from './merged';
+import { useAway } from './use-away';
 import { useMemory } from './use-memory';
 import { useMerged } from './use-merged';
 import { itemsOf } from './world';
 
 const FEW_ROWS = 3;
-const AWAY_WORDS_MS = 12_000;
 const pieces = (count: number, one: string, more: string) => `${count} ${count === 1 ? one : more}`;
 
 /** The home of the app: the block of all the pull requests, then the ones that wait for the person. */
@@ -42,9 +41,9 @@ function Block({ view }: { view: Extract<ListView, { at: Date }> }) {
   const [arrangement, setArrangement] = useState(0);
   // The date is enough for the merges: each tick of `now` must not make a new list.
   const today = dateOf(now);
-  const { merges, ready: hasHistory } = useMerged(reports, today);
   const memory = useMemory();
-  const [away, setAway] = useState<string>();
+  const { merges, ready, complete } = useMerged(reports, today, memory.saved?.pieces);
+  const hasList = memory.loaded && ready;
   const open = useMemo(() => itemsOf(reports), [reports]);
   const all = useMemo(
     () => [...keptMerges(merges, open.length, new Date(`${today}T12:00:00`)), ...open],
@@ -54,19 +53,12 @@ function Block({ view }: { view: Extract<ListView, { at: Date }> }) {
     () => (showsDrafts ? all : all.map((item) => (item.kind === 'draft' ? { ...item, ghost: true } : item))),
     [all, showsDrafts],
   );
-  // The words of the changes since the last visit: one time, when the list is complete.
-  if (away === undefined && memory.loaded && hasHistory)
-    setAway((memory.saved && awayWords(memory.saved, all, now)) ?? '');
-  useEffect(() => {
-    if (!away) return;
-    const timer = setTimeout(() => setAway(''), AWAY_WORDS_MS);
-    return () => clearTimeout(timer);
-  }, [away]);
+  const away = useAway(hasList ? all : undefined, memory.saved, now);
 
-  const { needs, ready } = triage(reports, now);
+  const { needs, ready: mergeable } = triage(reports, now);
   const waiting = [
     ...needs.map((report) => ({ report, group: 'needs' as const })),
-    ...ready.map((report) => ({ report, group: 'ready' as const })),
+    ...mergeable.map((report) => ({ report, group: 'ready' as const })),
   ];
   const moving = all.filter(({ kind }) => kind === 'progress').length;
   const drafts = all.filter(({ kind }) => kind === 'draft').length;
@@ -74,10 +66,10 @@ function Block({ view }: { view: Extract<ListView, { at: Date }> }) {
 
   let headline = 'All is well';
   if (needs.length > 0) headline = pieces(needs.length, 'piece needs you', 'pieces need you');
-  else if (ready.length > 0) headline = pieces(ready.length, 'piece to merge', 'pieces to merge');
+  else if (mergeable.length > 0) headline = pieces(mergeable.length, 'piece to merge', 'pieces to merge');
   if (all.length === 0) headline = 'No pull request';
   const facts: { icon: IconName; color: string; text: string }[] = [
-    { icon: 'check', color: palette.tones.green, text: `${ready.length} ready` },
+    { icon: 'check', color: palette.tones.green, text: `${mergeable.length} ready` },
     { icon: 'reviewing', color: palette.tones.blue, text: `${moving} in progress` },
     { icon: 'merged', color: palette.tones.magenta, text: `${mergedOn(merges, today)} merged today` },
   ];
@@ -128,8 +120,9 @@ function Block({ view }: { view: Extract<ListView, { at: Date }> }) {
       <View>
         {memory.loaded ? (
           <BlockView
-            items={hasHistory ? items : undefined}
+            items={hasList ? items : undefined}
             saved={memory.saved}
+            partial={!complete}
             onRest={memory.keep}
             width={window.width}
             height={height}
@@ -137,7 +130,7 @@ function Block({ view }: { view: Extract<ListView, { at: Date }> }) {
             onOpen={openKey}
             onHold={setHeld}
             arrangement={arrangement}
-            label={`A block of ${pieces(items.length, 'piece', 'pieces')}, one for each pull request. ${waiting.length} stick out. The List tab has each of them.`}
+            label={`A block of ${pieces(items.filter(({ ghost }) => !ghost).length, 'piece', 'pieces')}, one for each pull request. ${waiting.length} stick out. The List tab has each of them.`}
           />
         ) : (
           <View style={{ height }} />

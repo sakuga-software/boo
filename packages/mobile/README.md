@@ -93,10 +93,13 @@ The first tab shows all the pull requests as one block (`src/block`), and the **
   none for a day. The red is dark and the green is light: with the same light, a color-blind person sees no difference.
   A tap opens the pull request.
 - **The merged pieces stay** (`merged.ts`), from the history of the relay (`GET /state/day`): the 7 last days, and at most
-  64 pieces in all, so that a finger can still touch them. The oldest merges leave first. In a new block, they are the
-  base, and the open pull requests are on them. A merge moves nothing: the piece changes its color.
+  about 64 pieces in all, so that a finger can still touch them. The oldest merges leave first, by groups of 12: one by
+  one, each new piece would make the block fall. In a new block, they are the base, and the open pull requests are on them.
+  A merge moves nothing: the piece changes its color.
+- **A bad network breaks nothing.** While the phone does not have the 7 days of the history, no piece leaves the block.
+  It tries again every 30 seconds.
 - **The block has a memory** (`memory.ts`). The phone keeps the place of each piece in a file for each login. At the next start,
-  the block shows first as the person left it, then what changed comes, with a line such as « Since your last visit:
+  the block shows first as the person left it, then what changed comes. After a start or a return to the app, it says so, with a line such as « Since your last visit:
   5 merged, 4 new ».
 - **Arrange** builds the block again, at other places each time. **The eye** makes the drafts almost clear: they keep
   their places, so nothing moves.

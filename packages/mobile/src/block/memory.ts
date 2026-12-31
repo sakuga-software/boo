@@ -13,10 +13,11 @@ export interface SavedBlock {
 export function saveBlock(world: World, now: Date): SavedBlock {
   const pieces = world.bodies
     .filter(({ leaves }) => !leaves)
-    .map(({ key, kind, glyph, lines, family, seed, cells }) => ({
+    .map(({ key, kind, glyph, lines, family, seed, mergedAt, cells }) => ({
       key,
       kind,
       ...(glyph && { glyph }),
+      ...(mergedAt && { mergedAt }),
       lines,
       family,
       seed,
@@ -36,6 +37,7 @@ function isPiece(piece: SavedBlock['pieces'][number] | null): boolean {
     FAMILIES.includes(piece.family) &&
     isCount(piece.lines) &&
     isCount(piece.seed) &&
+    (piece.mergedAt === undefined || !Number.isNaN(Date.parse(piece.mergedAt))) &&
     Array.isArray(piece.cells) &&
     piece.cells.length > 0 &&
     piece.cells.every(isCell)
@@ -67,12 +69,19 @@ export const restoreWorld = ({ n, arrangement, pieces }: SavedBlock, screen: Wor
 
 const AWAY_MS = 10 * 60_000;
 
-/** What changed since the person left: `12 merged, 4 new, 1 needs you`. Nothing for a short time. */
-export function awayWords(saved: SavedBlock, items: readonly Item[], now: Date): string | undefined {
-  if (now.getTime() - Date.parse(saved.at) < AWAY_MS) return undefined;
-  const before = new Map(saved.pieces.map(({ key, kind }) => [key, kind]));
+/** The pull requests at the time that the person left. */
+export interface Visit {
+  at: string;
+  pieces: readonly Pick<Item, 'key' | 'kind'>[];
+}
+
+/** What changed since the person left: `12 merged, 4 new, 1 now needs you`. Nothing for a short time. */
+export function awayWords(left: Visit, items: readonly Item[], back: Date): string | undefined {
+  if (back.getTime() - Date.parse(left.at) < AWAY_MS) return undefined;
+  const before = new Map(left.pieces.map(({ key, kind }) => [key, kind]));
   const count = (test: (item: Item) => boolean) => items.filter(test).length;
-  const merged = count(({ key, kind }) => kind === 'merged' && before.get(key) !== 'merged');
+  // An older merge can come back in the block when there is room for it: it is no news.
+  const merged = count(({ mergedAt }) => mergedAt !== undefined && Date.parse(mergedAt) > Date.parse(left.at));
   const fresh = count(({ key, kind }) => kind !== 'merged' && !before.has(key));
   const needs = count(({ key, kind }) => kind === 'needs' && before.get(key) !== 'needs');
   const words = [
