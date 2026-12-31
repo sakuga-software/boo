@@ -90,16 +90,21 @@ The first tab shows all the pull requests as one block (`src/block`), and the **
 
 - **A piece is a pull request.** Red needs you, green can merge, blue moves with no help, grey is a draft (a
   button hides them), purple merged today. The red and the green pieces stick out. A tap opens the pull request.
-- **The size of a piece** shows the lines that change: under 100, 600, 2,000, or more (`faceOf`).
-- **No piece hides another one.** The ground does not change and the block only grows up, and each piece has
-  an end on the front or on the right (`placeOf`). Half of a piece or more rests on something, so the pieces under
-  it do not decide its size. The high floors can be wider than the ground, to the left and to the back: a piece
-  hides nothing there. A new pull request falls on the top. When one leaves, the
+- **Each pull request has its own piece**, made of cubes that touch by a side, as in the Soma cube (`shape.ts`).
+  The count of cubes, from 1 to 10, shows the lines that change. The shape shows the type of the title: a `feat`
+  has branches, a `fix` is a hook, a `refactor` or a `perf` turns in space, a `chore`, a `build` or a `ci` is a brick, a `docs` is a
+  slab, a `test` is a comb. A title with no type has a free shape. The number of the pull request draws the piece:
+  it is always the same.
+- **No piece hides another one** (`layout.ts`). A piece holds to a wall that the person sees, the front or the right,
+  and nothing can come before a wall. The rest of it goes in the block. It falls in the turn and at the place where
+  it fits best: low, with few holes, against the other pieces, and with some disorder. The high floors can be wider than
+  the ground, to the left and to the back.
+- **The block moves little.** An older piece does not move when a new one comes. When a pull request leaves, the
   pieces above it fall. If the tower gets too high for its ground, the block is built again on a larger one.
-- **The files.** `layout.ts` gives the places, `world.ts` the motion, `scene.ts` the paths to draw. The three are
-  pure and have tests: one compares the drawing with a ray for each point of the screen. `block-view.tsx` draws the
-  paths with `react-native-svg`, and computes a frame only while something moves. With **Reduce Motion** on the
-  phone, nothing falls.
+- **The files.** `shape.ts` has the pieces, `layout.ts` the places, `world.ts` the motion, `scene.ts` the paths to draw.
+  The four are pure and have tests: one compares the drawing with a ray for each point of the screen. `block-view.tsx`
+  draws the paths with `react-native-svg`, and computes a frame only while something moves. With **Reduce Motion** on
+  the phone, nothing falls.
 
 ## Read a pull request
 
