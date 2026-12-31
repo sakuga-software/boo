@@ -3,25 +3,40 @@ import { AccessibilityInfo, StyleSheet, View, type GestureResponderEvent } from 
 import Svg, { Path } from 'react-native-svg';
 import type { Palette } from '../ui/theme';
 import { pieceAt, sceneOf, type Point, type Scene, type Shape } from './scene';
-import { createWorld, stepWorld, syncWorld, turnWorld, type Item, type Kind, type World } from './world';
+import {
+  arrangeWorld,
+  createWorld,
+  faceWorld,
+  resizeWorld,
+  stepWorld,
+  syncWorld,
+  turnWorld,
+  type Item,
+  type Kind,
+  type World,
+} from './world';
+import { restoreWorld, type SavedBlock } from './memory';
 
-/** The colors of the pieces. Blue is a pull request that moves with no help, grey a draft. */
+/**
+ * The colors of the pieces. Blue is a pull request that moves with no help, grey a draft. The red is dark and
+ * the green is light: with the same light, a color-blind person sees no difference.
+ */
 export const PIECE_COLORS: Record<'light' | 'dark', Record<Kind | 'gap' | 'glyph', string>> = {
   dark: {
-    needs: '#FF7168',
-    ready: '#4CC65F',
+    needs: '#F2483F',
+    ready: '#8BE58F',
     progress: '#4A9DF5',
-    draft: '#6A6674',
-    merged: '#7A58C4',
+    draft: '#6F6B78',
+    merged: '#5E3FA8',
     gap: '#0A080E',
     glyph: '#120F18',
   },
   light: {
-    needs: '#FF6A5F',
-    ready: '#43BE5B',
-    progress: '#62ABF7',
+    needs: '#E2382F',
+    ready: '#6FD37C',
+    progress: '#5AA5F5',
     draft: '#CDC9D6',
-    merged: '#8460D2',
+    merged: '#6A47BD',
     gap: '#7D7194',
     glyph: '#1C1726',
   },
@@ -63,7 +78,17 @@ interface Engine {
   /** The phone asks for less motion. */
   calm: boolean;
   finger: Point;
+  arrangement: number;
+  /** The block has the list of now, not the one that the person left. */
+  synced: boolean;
+  timer?: ReturnType<typeof setTimeout>;
+  onRest?: (world: World) => void;
 }
+
+/** The person sees the block as they left it, before the changes come. */
+const REPLAY_MS = 700;
+/** A turned block goes back to its first side: the only one where every piece shows. */
+const FACE_MS = 5_000;
 
 const EMPTY: Scene = { shapes: [], targets: [] };
 
@@ -79,8 +104,12 @@ export function BlockView({
   palette,
   onOpen,
   onHold,
+  arrangement,
+  saved,
+  onRest,
 }: {
-  items: readonly Item[];
+  /** Undefined: the list is not complete yet, and the block waits. */
+  items: readonly Item[] | undefined;
   width: number;
   height: number;
   label: string;
@@ -88,6 +117,12 @@ export function BlockView({
   onOpen: (key: string) => void;
   /** The finger is on the block: the page must not scroll under it. */
   onHold: (held: boolean) => void;
+  /** A new number builds the block again, at other places. */
+  arrangement: number;
+  /** The block that the person left: it shows first, then the changes come. */
+  saved: SavedBlock | undefined;
+  /** The block does not move any more. */
+  onRest: (world: World) => void;
 }) {
   const [scene, setScene] = useState(EMPTY);
   const engine = useRef<Engine>({
@@ -95,7 +130,12 @@ export function BlockView({
     dragged: false,
     calm: false,
     finger: [0, 0],
+    arrangement: 0,
+    synced: false,
   });
+  useEffect(() => {
+    engine.current.onRest = onRest;
+  }, [onRest]);
   const [run] = useState(() => () => {
     const state = engine.current;
     if (state.frame !== undefined) return;
@@ -109,6 +149,7 @@ export function BlockView({
       const moves = stepWorld(world, dt, state.calm, state.dragged);
       setScene(sceneOf(world));
       if (moves || state.dragged) state.frame = requestAnimationFrame(step);
+      else if (state.synced) state.onRest?.(world);
     };
     state.frame = requestAnimationFrame(step);
   });
@@ -129,19 +170,40 @@ export function BlockView({
       read.remove();
       if (state.frame !== undefined) cancelAnimationFrame(state.frame);
       state.frame = undefined;
+      clearTimeout(state.timer);
     };
   }, [run]);
 
   useEffect(() => {
     const state = engine.current;
+    const screen = { width, height };
+    let wait = 0;
+    if (!state.world) {
+      if (saved) state.world = restoreWorld(saved, screen);
+      else if (items) state.world = createWorld(items, screen);
+      else return;
+      state.synced = !saved;
+      wait = saved ? REPLAY_MS : 0;
+    }
     const { world } = state;
-    if (world && world.screen.width === width && world.screen.height === height) syncWorld(world, items);
-    else state.world = createWorld(items, { width, height });
+    if (world.screen.width !== width || world.screen.height !== height) resizeWorld(world, screen);
     run();
-  }, [items, width, height, run]);
+    if (!items) return;
+    const sync = () => {
+      if (state.arrangement !== arrangement) arrangeWorld(world, items);
+      else syncWorld(world, items);
+      state.arrangement = arrangement;
+      state.synced = true;
+      run();
+    };
+    if (wait === 0) return sync();
+    const timer = setTimeout(sync, wait);
+    return () => clearTimeout(timer);
+  }, [items, width, height, arrangement, saved, run]);
 
   const start = ({ nativeEvent }: GestureResponderEvent) => {
     engine.current.finger = [nativeEvent.pageX, nativeEvent.pageY];
+    clearTimeout(engine.current.timer);
     onHold(true);
   };
   const move = ({ nativeEvent }: GestureResponderEvent) => {
@@ -153,12 +215,20 @@ export function BlockView({
     turnWorld(state.world, dx, dy);
     run();
   };
+  const faceLater = () => {
+    const state = engine.current;
+    state.timer = setTimeout(() => {
+      if (!state.world || state.dragged) return;
+      faceWorld(state.world);
+      run();
+    }, FACE_MS);
+  };
   const end = ({ nativeEvent }: GestureResponderEvent) => {
     const wasDragged = engine.current.dragged;
     engine.current.dragged = false;
     onHold(false);
     run();
-    if (wasDragged) return;
+    if (wasDragged) return faceLater();
     const key = pieceAt(scene.targets, [nativeEvent.locationX, nativeEvent.locationY]);
     if (key) onOpen(key);
   };
@@ -166,6 +236,7 @@ export function BlockView({
     engine.current.dragged = false;
     onHold(false);
     run();
+    faceLater();
   };
 
   return (

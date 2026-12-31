@@ -1,6 +1,6 @@
 import type { PullRequestReport } from '@sakuga-software/boo-core/report';
 import { useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import type { ListView } from '../pulls/list';
 import { CiRow, Ghost, PullsFrame } from '../pulls/pulls-frame';
@@ -15,9 +15,14 @@ import { dateOf } from '../day/day';
 import { useNow } from '../ui/use-now';
 import { usePalette } from '../ui/use-palette';
 import { BlockView, PIECE_COLORS } from './block-view';
+import { awayWords } from './memory';
+import { keptMerges, mergedOn } from './merged';
+import { useMemory } from './use-memory';
+import { useMerged } from './use-merged';
 import { itemsOf } from './world';
 
 const FEW_ROWS = 3;
+const AWAY_WORDS_MS = 12_000;
 const pieces = (count: number, one: string, more: string) => `${count} ${count === 1 ? one : more}`;
 
 /** The home of the app: the block of all the pull requests, then the ones that wait for the person. */
@@ -34,12 +39,31 @@ function Block({ view }: { view: Extract<ListView, { at: Date }> }) {
   const [held, setHeld] = useState(false);
   const [showsDrafts, setShowsDrafts] = useState(true);
   const { reports } = view;
-  // The pieces merged today leave at midnight: the date is enough, not each tick of `now`.
+  const [arrangement, setArrangement] = useState(0);
+  // The date is enough for the merges: each tick of `now` must not make a new list.
   const today = dateOf(now);
-  const all = useMemo(() => itemsOf(reports, new Date(`${today}T12:00:00`)), [reports, today]);
-  const items = useMemo(() => (showsDrafts ? all : all.filter(({ kind }) => kind !== 'draft')), [all, showsDrafts]);
+  const { merges, ready: hasHistory } = useMerged(reports, today);
+  const memory = useMemory();
+  const [away, setAway] = useState<string>();
+  const open = useMemo(() => itemsOf(reports), [reports]);
+  const all = useMemo(
+    () => [...keptMerges(merges, open.length, new Date(`${today}T12:00:00`)), ...open],
+    [merges, open, today],
+  );
+  const items = useMemo(
+    () => (showsDrafts ? all : all.map((item) => (item.kind === 'draft' ? { ...item, ghost: true } : item))),
+    [all, showsDrafts],
+  );
+  // The words of the changes since the last visit: one time, when the list is complete.
+  if (away === undefined && memory.loaded && hasHistory)
+    setAway((memory.saved && awayWords(memory.saved, all, now)) ?? '');
+  useEffect(() => {
+    if (!away) return;
+    const timer = setTimeout(() => setAway(''), AWAY_WORDS_MS);
+    return () => clearTimeout(timer);
+  }, [away]);
 
-  const { needs, ready, mergedToday } = triage(reports, now);
+  const { needs, ready } = triage(reports, now);
   const waiting = [
     ...needs.map((report) => ({ report, group: 'needs' as const })),
     ...ready.map((report) => ({ report, group: 'ready' as const })),
@@ -55,14 +79,17 @@ function Block({ view }: { view: Extract<ListView, { at: Date }> }) {
   const facts: { icon: IconName; color: string; text: string }[] = [
     { icon: 'check', color: palette.tones.green, text: `${ready.length} ready` },
     { icon: 'reviewing', color: palette.tones.blue, text: `${moving} in progress` },
-    { icon: 'merged', color: palette.tones.magenta, text: `${mergedToday} merged` },
+    { icon: 'merged', color: palette.tones.magenta, text: `${mergedOn(merges, today)} merged today` },
   ];
 
-  const open = (report: PullRequestReport) =>
+  const show = (report: PullRequestReport) =>
     router.push({ pathname: '/pull/[owner]/[repo]/[number]', params: routeOf(report) });
   const openKey = (key: string) => {
     const report = reports.find((item) => reportKey(item) === key);
-    if (report) open(report);
+    if (report) return show(report);
+    // The relay has no more details of a pull request that left its list: its day has the most.
+    const merge = merges.get(key);
+    if (merge) router.push({ pathname: '/day/[date]', params: { date: dateOf(new Date(merge.mergedAt)) } });
   };
   const height = Math.max(240, Math.min(360, Math.round(window.height * 0.39)));
 
@@ -78,27 +105,54 @@ function Block({ view }: { view: Extract<ListView, { at: Date }> }) {
         <Label weight={700} size={28} color={palette.text} style={styles.headline}>
           {headline}
         </Label>
-        <View style={styles.facts}>
-          {facts.map(({ icon, color, text }) => (
-            <View key={icon} style={styles.fact}>
-              <Icon name={icon} size={14} color={color} strokeWidth={2.4} />
-              <Label size={14} color={palette.muted}>
-                {text}
-              </Label>
-            </View>
-          ))}
-        </View>
+        {away ? (
+          <View accessibilityRole="alert" style={styles.fact}>
+            <Icon name="clock" size={14} color={palette.accent} strokeWidth={2.4} />
+            <Label weight={600} size={14} color={palette.accentText}>
+              {`Since your last visit: ${away}`}
+            </Label>
+          </View>
+        ) : (
+          <View style={styles.facts}>
+            {facts.map(({ icon, color, text }) => (
+              <View key={icon} style={styles.fact}>
+                <Icon name={icon} size={14} color={color} strokeWidth={2.4} />
+                <Label size={14} color={palette.muted}>
+                  {text}
+                </Label>
+              </View>
+            ))}
+          </View>
+        )}
       </View>
       <View>
-        <BlockView
-          items={items}
-          width={window.width}
-          height={height}
-          palette={palette}
-          onOpen={openKey}
-          onHold={setHeld}
-          label={`A block of ${pieces(items.length, 'piece', 'pieces')}, one for each pull request. ${waiting.length} stick out.`}
-        />
+        {memory.loaded ? (
+          <BlockView
+            items={hasHistory ? items : undefined}
+            saved={memory.saved}
+            onRest={memory.keep}
+            width={window.width}
+            height={height}
+            palette={palette}
+            onOpen={openKey}
+            onHold={setHeld}
+            arrangement={arrangement}
+            label={`A block of ${pieces(items.length, 'piece', 'pieces')}, one for each pull request. ${waiting.length} stick out. The List tab has each of them.`}
+          />
+        ) : (
+          <View style={{ height }} />
+        )}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Arrange the block again"
+          onPress={() => setArrangement(arrangement + 1)}
+          style={({ pressed }) => [styles.arrange, pressed && styles.pressed]}
+        >
+          <Icon name="shuffle" size={18} color={palette.muted} strokeWidth={2} />
+          <Label weight={600} size={13} color={palette.text2}>
+            Arrange
+          </Label>
+        </Pressable>
         {drafts > 0 ? (
           <Pressable
             accessibilityRole="switch"
@@ -128,7 +182,7 @@ function Block({ view }: { view: Extract<ListView, { at: Date }> }) {
                 palette={palette}
                 at={view.at}
                 now={now}
-                onPress={() => open(report)}
+                onPress={() => show(report)}
                 onMerge={() => router.push({ pathname: '/merge/[owner]/[repo]/[number]', params: routeOf(report) })}
               />
             ))}
@@ -173,6 +227,16 @@ const styles = StyleSheet.create({
   drafts: {
     position: 'absolute',
     right: 12,
+    bottom: 0,
+    height: 44,
+    paddingHorizontal: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  arrange: {
+    position: 'absolute',
+    left: 12,
     bottom: 0,
     height: 44,
     paddingHorizontal: 8,

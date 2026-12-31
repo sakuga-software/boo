@@ -88,8 +88,20 @@ it: the session can end during that check.
 
 The first tab shows all the pull requests as one block (`src/block`), and the **List** tab shows them as rows.
 
-- **A piece is a pull request.** Red needs you, green can merge, blue moves with no help, grey is a draft (a
-  button hides them), purple merged today. The red and the green pieces stick out. A tap opens the pull request.
+- **A piece is a pull request.** Red needs you, green can merge, blue moves with no help, grey is a draft, purple is
+  merged. The red pieces stick out the most. A blue piece is brighter with a commit of the last hour, and darker with
+  none for a day. The red is dark and the green is light: with the same light, a color-blind person sees no difference.
+  A tap opens the pull request.
+- **The merged pieces stay** (`merged.ts`), from the history of the relay (`GET /state/day`): the 7 last days, and at most
+  64 pieces in all, so that a finger can still touch them. The oldest merges leave first. In a new block, they are the
+  base, and the open pull requests are on them. A merge moves nothing: the piece changes its color.
+- **The block has a memory** (`memory.ts`). The phone keeps the place of each piece in a file for each login. At the next start,
+  the block shows first as the person left it, then what changed comes, with a line such as « Since your last visit:
+  5 merged, 4 new ».
+- **Arrange** builds the block again, at other places each time. **The eye** makes the drafts almost clear: they keep
+  their places, so nothing moves.
+- **A turn does not last.** After 5 seconds with no finger, the block goes back to its first side, the only one where
+  every piece shows.
 - **Each pull request has its own piece**, made of cubes that touch by a side, as in the Soma cube (`shape.ts`).
   The count of cubes, from 1 to 10, shows the lines that change. The shape shows the type of the title: a `feat`
   has branches, a `fix` is a hook, a `refactor` or a `perf` turns in space, a `chore`, a `build` or a `ci` is a brick, a `docs` is a

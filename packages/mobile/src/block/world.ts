@@ -1,7 +1,6 @@
 import type { PullRequestReport } from '@sakuga-software/boo-core/report';
 import { groupOf } from '../pulls/triage';
 import { reportKey } from '../pulls/view';
-import { sameDay } from '../ui/time';
 import {
   cellSize,
   exitsOf,
@@ -17,7 +16,8 @@ import {
 } from './layout';
 import { cubesOf, familyOf, pieceOf, type Cell, type Family } from './shape';
 
-export type Kind = 'needs' | 'ready' | 'progress' | 'draft' | 'merged';
+export const KINDS = ['needs', 'ready', 'progress', 'draft', 'merged'] as const;
+export type Kind = (typeof KINDS)[number];
 export type Glyph = 'cross' | 'pencil' | 'warn' | 'check';
 
 /** A pull request as a piece of the block. */
@@ -28,26 +28,44 @@ export interface Item {
   lines: number;
   family: Family;
   seed: number;
+  /** The last commit is of the last hour, or older than a day: the piece is brighter, or darker. */
+  pace?: 'fast' | 'slow';
+  /** The person hides it: the piece stays at its place, almost clear, so nothing moves. */
+  ghost?: boolean;
 }
 
 const GLYPHS: Record<string, Glyph> = { 'checks failing': 'cross', 'changes requested': 'pencil' };
 
-/** The piece of a report. A pull request that was closed, or merged before today, has none. */
-export function itemOf(report: PullRequestReport, now: Date): Item | undefined {
-  const { state, number, mergedAt } = report;
-  if (state === 'closed' || (state === 'merged' && !(mergedAt && sameDay(new Date(mergedAt), now)))) return undefined;
-  const lines = (report.changes?.additions ?? 0) + (report.changes?.deletions ?? 0);
-  const item = { key: reportKey(report), lines, family: familyOf(report.title), seed: number };
-  if (state === 'merged') return { ...item, kind: 'merged' };
+const linesOf = (changes: { additions: number; deletions: number } | null | undefined) =>
+  changes ? changes.additions + changes.deletions : undefined;
+
+function paceOf(idleMinutes: number | null): Item['pace'] {
+  if (idleMinutes === null) return undefined;
+  if (idleMinutes < 60) return 'fast';
+  return idleMinutes > 24 * 60 ? 'slow' : undefined;
+}
+
+/** The piece of an open pull request. One that left the list has none here: `merged.ts` keeps the merged ones. */
+export function itemOf(report: PullRequestReport): Item | undefined {
+  const { state, number } = report;
+  if (state === 'closed' || state === 'merged') return undefined;
+  const item = {
+    key: reportKey(report),
+    lines: linesOf(report.changes) ?? 0,
+    family: familyOf(report.title),
+    seed: number,
+  };
   if (report.isDraft) return { ...item, kind: 'draft' };
   const group = groupOf(report);
   if (group === 'needs') return { ...item, kind: 'needs', glyph: GLYPHS[state] ?? 'warn' };
-  return group === 'ready' ? { ...item, kind: 'ready', glyph: 'check' } : { ...item, kind: 'progress' };
+  if (group === 'ready') return { ...item, kind: 'ready', glyph: 'check' };
+  const pace = paceOf(report.idleMinutes);
+  return { ...item, kind: 'progress', ...(pace && { pace }) };
 }
 
 /** The order of the first block: the same list always gives the same block. */
-export const itemsOf = (reports: readonly PullRequestReport[], now: Date): Item[] =>
-  reports.flatMap((report) => itemOf(report, now) ?? []).sort((a, b) => a.seed - b.seed || (a.key < b.key ? -1 : 1));
+export const itemsOf = (reports: readonly PullRequestReport[]): Item[] =>
+  reports.flatMap((report) => itemOf(report) ?? []).sort((a, b) => a.seed - b.seed || (a.key < b.key ? -1 : 1));
 
 export interface Body extends Place, Item {
   /** The axis along which the piece sticks out, and the free cells where it does. */
@@ -65,6 +83,8 @@ export interface Body extends Place, Item {
   wait: number;
   /** 1 for a new piece, then 0: it is brighter. */
   fresh: number;
+  /** 1 for a full piece, less for a ghost. */
+  solid: number;
   /** 1 for a piece that is there, then 0 when it leaves. */
   shown: number;
   leaves: boolean;
@@ -85,6 +105,8 @@ export interface World {
   screen: { width: number; height: number };
   n: number;
   bodies: Body[];
+  /** How many times the person arranged the block: each time gives other places. */
+  arrangement: number;
   camera: Camera;
   aim: Camera;
   /** The block goes down a little when a piece falls on it, in points. */
@@ -93,7 +115,9 @@ export interface World {
 }
 
 const GRAVITY = 2_600;
-const OUT: Record<Kind, number> = { needs: 0.62, ready: 0.34, progress: 0, draft: 0, merged: 0 };
+const GHOST = 0.14;
+// Red comes out the most: a large piece that can wait must not be louder than a small one that needs the person.
+const OUT: Record<Kind, number> = { needs: 0.66, ready: 0.18, progress: 0, draft: 0, merged: 0 };
 const staying = (world: World) => world.bodies.filter((body) => !body.leaves);
 const groundFor = (items: readonly Item[], screen: World['screen']) =>
   groundOf(
@@ -124,27 +148,55 @@ const bodyOf = (item: Item, place: Place, n: number): Body => ({
   from: 0,
   wait: 0,
   fresh: 0,
+  solid: item.ghost ? GHOST : 1,
   shown: 1,
   leaves: false,
 });
 
-const placeFor = (item: Item, bodies: readonly Body[], n: number) =>
-  placeOf(pieceOf(item.family, cubesOf(item.lines), item.seed), item.seed, bodies, n);
+const placeFor = (item: Item, bodies: readonly Body[], n: number, arrangement: number) =>
+  placeOf(pieceOf(item.family, cubesOf(item.lines), item.seed), item.seed + arrangement * 7_919, bodies, n);
 
 /** A block built again would have cells this many times larger: its tower is too high for its ground. */
 const TOO_HIGH = 1.25;
 
-function build(items: readonly Item[], screen: World['screen']) {
+function build(items: readonly Item[], screen: World['screen'], arrangement: number) {
   const n = groundFor(items, screen);
   const bodies: Body[] = [];
-  for (const item of items) bodies.push(bodyOf(item, placeFor(item, bodies, n), n));
+  for (const item of items) bodies.push(bodyOf(item, placeFor(item, bodies, n, arrangement), n));
   return { n, bodies };
 }
 
 export function createWorld(items: readonly Item[], screen: World['screen']): World {
-  const { n, bodies } = build(items, screen);
+  const { n, bodies } = build(items, screen, 0);
+  return start(bodies, n, 0, screen);
+}
+
+/** A block from pieces that have their places. */
+export const worldOf = (pieces: readonly (Item & Place)[], n: number, arrangement: number, screen: World['screen']) =>
+  start(
+    pieces.map((piece) => bodyOf(piece, piece, n)),
+    n,
+    arrangement,
+    screen,
+  );
+
+function start(bodies: Body[], n: number, arrangement: number, screen: World['screen']): World {
   const camera = cameraOf({ n, bodies, screen });
-  return { screen, n, bodies, camera, aim: { ...camera }, dip: 0, dipSpeed: 0 };
+  return { screen, n, bodies, arrangement, camera, aim: { ...camera }, dip: 0, dipSpeed: 0 };
+}
+
+/** The same block on a screen of another size, such as after a turn of the phone. */
+export function resizeWorld(world: World, screen: World['screen']): void {
+  world.screen = screen;
+  aimAtBlock(world);
+  Object.assign(world.camera, { size: world.aim.size, y: world.aim.y, middle: world.aim.middle });
+}
+
+/** The camera goes back to the first point of view, where every piece shows. */
+export function faceWorld(world: World): void {
+  const turns = Math.round((world.camera.yaw - YAW) / (2 * Math.PI));
+  world.aim.yaw = YAW + turns * 2 * Math.PI;
+  world.aim.pitch = PITCH;
 }
 
 /** Puts a piece above the screen: it falls to its place after `wait` seconds. */
@@ -185,31 +237,54 @@ export function syncWorld(world: World, items: readonly Item[]): void {
   const next = new Map(items.map((item) => [item.key, item]));
   for (const body of staying(world)) {
     const item = next.get(body.key);
-    // A pull request that grew leaves its place, then falls again with its new size.
-    if (!item || cubesOf(item.lines) !== cubesOf(body.lines)) {
+    // A pull request that grew leaves its place, then falls again with its new size. A merge moves nothing.
+    const grew = item && item.kind !== 'merged' && cubesOf(item.lines) !== cubesOf(body.lines);
+    if (!item || grew) {
       body.leaves = true;
       continue;
     }
     body.kind = item.kind;
-    body.lines = item.lines;
+    if (item.kind !== 'merged') body.lines = item.lines;
+    body.ghost = item.ghost ?? false;
     if (item.glyph) body.glyph = item.glyph;
     else delete body.glyph;
+    if (item.pace) body.pace = item.pace;
+    else delete body.pace;
     next.delete(body.key);
   }
   let count = 0;
   for (const item of items) {
     if (!next.has(item.key)) continue;
-    const body = bodyOf(item, placeFor(item, staying(world), world.n), world.n);
+    const body = bodyOf(item, placeFor(item, staying(world), world.n, world.arrangement), world.n);
     lift(world, body, count++ * 0.13);
     world.bodies.push(body);
   }
   // To build the block again is slow, and it moves every piece: only for a tower.
   if (count > 0 && extentOf(staying(world), world.n).height > world.n * 2.5) {
-    const again = build(items, world.screen);
+    const again = build(items, world.screen, world.arrangement);
     if (cameraOf({ ...again, screen: world.screen }).size > cameraOf(world).size * TOO_HIGH)
       Object.assign(world, again);
   }
   aimAtBlock(world);
+}
+
+/**
+ * Builds the block again, for a person who asks for it: the pieces go, then they fall one after the other in
+ * the order of `items`, at other places. Each pull request keeps its piece.
+ */
+export function arrangeWorld(world: World, items: readonly Item[]): void {
+  world.arrangement++;
+  for (const body of world.bodies) body.leaves = true;
+  const { n, bodies } = build(items, world.screen, world.arrangement);
+  world.n = n;
+  // About 1.5 s for the whole block, whatever its size.
+  const step = Math.min(0.08, 1.5 / Math.max(1, bodies.length));
+  world.bodies.push(...bodies);
+  aimAtBlock(world);
+  bodies.forEach((body, index) => {
+    lift(world, body, 0.25 + index * step);
+    body.fresh = 0;
+  });
 }
 
 /** Moves the world by `dt` seconds. It returns false when nothing moves any more. `calm`: no animation. */
@@ -243,6 +318,7 @@ export function stepWorld(world: World, dt: number, calm = false, dragged = fals
       moves = true;
       continue;
     }
+    body.solid = toward(body.solid, body.ghost ? GHOST : 1);
     const gap = OUT[body.kind] - body.out;
     // A piece comes out only after its fall.
     if (body.drop === 0 && (Math.abs(gap) > 0.002 || Math.abs(body.outSpeed) > 0.02)) {

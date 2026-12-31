@@ -602,7 +602,10 @@ export class StateStore {
         const at = Date.parse(pull.mergedAt ?? '');
         return at >= from && at < to;
       })
-      .map((pull) => ({ ...pull, title: this.pull(pull)?.pr.title ?? '' }));
+      .map((pull) => {
+        const stored = this.pull(pull);
+        return { ...pull, title: stored?.pr.title ?? '', changes: stored?.snapshot?.changes ?? null };
+      });
     const count = (where: string) =>
       (
         this.db
@@ -629,7 +632,8 @@ export interface HeldPush {
 }
 
 export interface DayWork {
-  merged: (HistoryPull & { title: string })[];
+  /** The title and the size stay as long as the pull request does (`RETENTION_MS`), then they are '' and null. */
+  merged: (HistoryPull & { title: string; changes: PullRequestSnapshot['changes'] | null })[];
   reviews: number;
   redChecks: number;
   /** The first time that the history saw a pull request of the user, or null. */

@@ -19,6 +19,8 @@ export interface Shape {
 /** The outline of a face on the screen, to find the piece under a finger. */
 export interface Target {
   key: string;
+  /** The piece needs the person, or can merge: a finger near it is for it. */
+  waits: boolean;
   points: Point[];
 }
 
@@ -51,8 +53,13 @@ interface Face {
 const LIGHT = [0.72, 1.12, 0.9];
 const EPSILON = 1e-6;
 const AXES = [0, 1, 2] as const;
-/** Two neighbors of the same color have not the same light, so the eye sees where each one ends. */
-const shadeOf = ({ seed }: Body) => (noise(seed, 3) - 0.5) * 0.2;
+const PACE = { fast: 0.1, slow: -0.26 };
+
+/**
+ * Two neighbors of the same color have not the same light, so the eye sees where each one ends. A pull
+ * request with a commit of the last hour is brighter, and one with no commit for a day is darker.
+ */
+const shadeOf = ({ seed, pace }: Body) => (noise(seed, 3) - 0.5) * 0.14 + (pace ? PACE[pace] : 0);
 
 const CORNERS = [
   [0, 0],
@@ -108,7 +115,9 @@ const isStill = (body: Body) => !body.leaves && body.wait <= 0 && body.drop === 
 function blocksOf(world: World, direction: Cell): Block[] {
   const signs = direction.map((part) => (part > 0 ? 1 : -1));
   const still = new Set<number>();
-  for (const body of world.bodies) if (isStill(body)) for (const cell of body.cells) still.add(keyOf(...cell));
+  // A ghost is almost clear: the pieces behind it show.
+  for (const body of world.bodies)
+    if (isStill(body) && body.solid > 0.99) for (const cell of body.cells) still.add(keyOf(...cell));
   const blocks: Block[] = [];
   const falling: Block[] = [];
   for (const body of world.bodies) {
@@ -294,11 +303,12 @@ export function sceneOf(world: World): Scene {
       for (const face of block.faces) {
         gap += pathOf(quad(block, face, 0.03, 0), true);
         faces[face.axis] += pathOf(quad(block, face, 0.085, 0.03), true);
-        targets.push({ key: body.key, points: quad(block, face, 0, 0) });
+        const waits = body.kind === 'needs' || body.kind === 'ready';
+        if (!body.ghost) targets.push({ key: body.key, waits, points: quad(block, face, 0, 0) });
       }
     }
-    let opacity = 1;
-    if (body.leaves) opacity = body.shown;
+    let opacity = body.solid;
+    if (body.leaves) opacity *= body.shown;
     else if (body.from > 0 && body.drop > 0) opacity = Math.min(1, Math.max(0, (body.from - body.drop) / 1.2));
     const id = `${body.key}${body.leaves ? ':left' : ''}:${blocks[start]!.at.join()}`;
     const common = { key: body.key, opacity };
@@ -364,16 +374,25 @@ function isInside([x, y]: Point, points: readonly Point[]): boolean {
   return inside;
 }
 
-/** The piece under a finger. A finger is larger than a small piece: the nearest one in `slop` points counts. */
-export function pieceAt(targets: readonly Target[], at: Point, slop = 22): string | undefined {
-  let near: { key: string; distance: number } | undefined;
+/**
+ * The piece under a finger. A finger is larger than a small piece: a piece that waits for the person wins when
+ * it is `reach` points away or less, and out of the block the nearest piece in `slop` points counts.
+ */
+export function pieceAt(targets: readonly Target[], at: Point, slop = 22, reach = 14): string | undefined {
+  let inside: Target | undefined;
+  let near: { target: Target; distance: number } | undefined;
+  let waiting: { target: Target; distance: number } | undefined;
   for (let index = targets.length - 1; index >= 0; index--) {
-    const { key, points } = targets[index]!;
-    if (isInside(at, points)) return key;
+    const target = targets[index]!;
+    const { points } = target;
+    if (!inside && isInside(at, points)) inside = target;
     const x = points.reduce((sum, point) => sum + point[0], 0) / points.length;
     const y = points.reduce((sum, point) => sum + point[1], 0) / points.length;
     const distance = Math.hypot(at[0] - x, at[1] - y);
-    if (distance <= slop && (!near || distance < near.distance)) near = { key, distance };
+    if (distance <= slop && (!near || distance < near.distance)) near = { target, distance };
+    if (target.waits && distance <= Math.min(slop, reach) && (!waiting || distance < waiting.distance))
+      waiting = { target, distance };
   }
-  return near?.key;
+  if (inside?.waits) return inside.key;
+  return (waiting?.target ?? inside ?? near?.target)?.key;
 }
