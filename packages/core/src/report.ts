@@ -1,3 +1,4 @@
+import { attentionOf, type AttentionMark } from './attention.js';
 import { activeBots, plannedRetries } from './bots.js';
 import { decide, quotaScope, quotaSignals, type Decision, type QuotaSignal } from './decide.js';
 import type { PullRequest, PullRequestSnapshot } from './github.js';
@@ -219,6 +220,8 @@ export interface PullRequestReport {
   draftState: string | null;
   /** The size of the change: the added and the deleted lines, and the changed files. Null if the read did not give it. */
   changes: { additions: number; deletions: number; files: number } | null;
+  /** The marks of the reviews and of the description that ask a person to look, such as a critical change. */
+  attention: AttentionMark[];
 }
 
 export type CoderabbitNote =
@@ -396,6 +399,7 @@ export function buildReport(
       readyForOwner: summary?.readyForOwner ?? false,
       draftState: summary && snapshot?.status === 'draft' ? OVERALL_LABELS[summary.overall] : null,
       changes: snapshot?.changes ?? null,
+      attention: snapshot ? attentionOf(snapshot) : [],
     };
   });
 }

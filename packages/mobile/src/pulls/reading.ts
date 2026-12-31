@@ -34,6 +34,16 @@ export interface Proof {
   text: string;
 }
 
+/**
+ * The marks that ask a person to look, as lines. A relay older than the marks gives none. The app does not
+ * merge less for them: it makes sure that the person sees them.
+ */
+export const attentionLines = (report: Partial<Pick<PullRequestReport, 'attention'>>): string[] =>
+  (report.attention ?? []).map(({ kind, text }) => {
+    const title = kind === 'critical' ? 'Critical change' : 'Needs human review';
+    return text ? `${title}: ${text}` : title;
+  });
+
 export interface Verdict {
   title: string;
   tone: Tone;
@@ -64,7 +74,7 @@ const headScores = (report: PullRequestReport) =>
 
 /**
  * What the known facts say of a merge. It is green only if GitHub and the policy allow the merge, a
- * reviewer gave 4/5 or more to the head commit, and no file asks for a look. The proofs say why.
+ * reviewer gave 4/5 or more to the head commit, and no file and no mark of a review asks for a look. The proofs say why.
  * The checks and the scores of the list say nothing of a head that the list does not have yet.
  */
 export function verdictOf(
@@ -100,7 +110,9 @@ export function verdictOf(
   for (const { icon, tone: color, what } of blockers)
     if (!(words && / fails$/.test(what)))
       proofs.push({ icon, tone: color === 'claude' ? 'yellow' : color, text: what });
-  let risky = false;
+  const attention = attentionLines(report);
+  proofs.unshift(...attention.map((text): Proof => ({ icon: 'flag', tone: 'yellow', text })));
+  let risky = attention.length > 0;
   for (const { test, words: say } of RISKY) {
     const count = reading?.files.filter(({ path }) => test.test(path)).length ?? 0;
     if (count === 0) continue;

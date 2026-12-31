@@ -73,6 +73,7 @@ test('the output keeps the same keys, in the same order', () => {
     'readyForOwner',
     'draftState',
     'changes',
+    'attention',
   ]);
   assert.deepEqual(Object.keys(first!.checks), [
     'passed',

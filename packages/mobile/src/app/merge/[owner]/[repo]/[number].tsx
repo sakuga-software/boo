@@ -6,6 +6,7 @@ import { canMergeIn, mergedDetail, mergePull, type MergeMethod, type MergeResult
 import { mergeRules } from '../../../../pulls/merge-rules';
 import { useMergeToast, type DoneMerge } from '../../../../pulls/merge-toast';
 import { usePullsContext } from '../../../../pulls/pulls-context';
+import { attentionLines } from '../../../../pulls/reading';
 import { shortName } from '../../../../pulls/triage';
 import { withAbortReason } from '../../../../relay/connection';
 import { useRelayContext } from '../../../../relay/relay-context';
@@ -174,6 +175,13 @@ export default function MergeSheet() {
             {report.title}
           </Label>
         </View>
+        {attentionLines(report).map((line) => (
+          <Notice key={line} palette={palette} icon="flag">
+            <Label weight={600} size={14} color={palette.noticeText} lines={5}>
+              {line}
+            </Label>
+          </Notice>
+        ))}
         <View accessibilityLabel="Merge policy" style={styles.rules}>
           {mergeRules(report).map((rule) => {
             const color = rule.ok ? green : palette.tones.red;
