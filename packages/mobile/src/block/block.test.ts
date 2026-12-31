@@ -93,6 +93,27 @@ test('the pieces under a new one do not decide its size, and the high floors pas
   assert.ok(overhangs >= 12, `${overhangs} pieces have nothing under a part of them`);
 });
 
+test('a piece always finds a place, on any block', () => {
+  let state = 7;
+  const random = (max: number) => {
+    state = (state * 48_271) % 2_147_483_647;
+    return state % max;
+  };
+  for (let round = 0; round < 400; round++) {
+    const n = 4 + random(4);
+    const places: Place[] = [];
+    for (let count = 0; count < 45; count++) {
+      const face = faceOf([20, 300, 900, 5_000][random(4)]!, random(2));
+      const place = placeOf(face, random(1_000), places, n);
+      const [from, to] = place.side === 'front' ? [place.lo[0], place.hi[0]] : [place.lo[2], place.hi[2]];
+      assert.deepEqual([to - from, place.hi[1] - place.lo[1]], face);
+      places.push(place);
+      if (random(5) === 0) places.splice(random(places.length), 1);
+    }
+    assert.equal(cellsOf(places).size, volume(places));
+  }
+});
+
 test('new pull requests fall on the block, and hide no older one', () => {
   const world = createWorld(items(8), SCREEN);
   for (const count of [9, 12, 18, 28, 40]) {
