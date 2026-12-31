@@ -1,4 +1,5 @@
-import { extentOf, type Cell } from './layout';
+import type { Axis } from './layout';
+import { keyOf, noise, type Cell } from './shape';
 import type { Body, Glyph, Kind, World } from './world';
 
 export type Point = [x: number, y: number];
@@ -27,20 +28,32 @@ export interface Scene {
   targets: Target[];
 }
 
-/** A row of cells of one piece, along `x`. Its faces are the ones that no still neighbor covers. */
-interface Row {
+/**
+ * A cube of a piece, or the part of a piece that sticks out in a free cell. All of it is inside the cell `at`
+ * of the grid, so the order of the grid is the order to draw.
+ */
+interface Block {
   body: Body;
-  /** The place on the grid, for the order. */
   at: Cell;
-  lo: Cell;
-  hi: Cell;
-  /** The parts of the top or the bottom, and of the front or the back, that show: from and to, in cells. */
-  shows: { end: boolean; flat: [number, number][]; upright: [number, number][] };
+  lo: Point3;
+  hi: Point3;
+  faces: Face[];
+}
+
+type Point3 = [x: number, y: number, z: number];
+
+interface Face {
+  axis: Axis;
+  /** The sides where the piece goes on: for each axis, its low side and its high side. */
+  open: [boolean, boolean][];
 }
 
 const LIGHT = [0.72, 1.12, 0.9];
 const EPSILON = 1e-6;
 const AXES = [0, 1, 2] as const;
+/** Two neighbors of the same color have not the same light, so the eye sees where each one ends. */
+const shadeOf = ({ seed }: Body) => (noise(seed, 3) - 0.5) * 0.2;
+
 const CORNERS = [
   [0, 0],
   [1, 0],
@@ -89,96 +102,118 @@ const GLYPHS: Record<Glyph, Point[][]> = {
   ],
 };
 
-const outAxis = (body: Body) => (body.side === 'front' ? 2 : 0);
-const isStill = (body: Body) => !body.leaves && body.wait <= 0 && body.drop === 0 && body.out < 0.001;
+const isStill = (body: Body) => !body.leaves && body.wait <= 0 && body.drop === 0;
 
-/** The cells of the still pieces. A string for each cell is too slow for a frame. */
-function gridOf(world: World) {
-  const { left, back, height } = extentOf(world.bodies);
-  const [wide, deep] = [world.n - left, world.n - back];
-  const cells = new Uint8Array(wide * deep * height);
-  const index = (x: number, y: number, z: number) => (y * deep + z - back) * wide + x - left;
-  for (const body of world.bodies) {
-    if (!isStill(body)) continue;
-    for (let y = body.lo[1]; y < body.hi[1]; y++)
-      for (let z = body.lo[2]; z < body.hi[2]; z++) cells.fill(1, index(body.lo[0], y, z), index(body.hi[0], y, z));
-  }
-  return (x: number, y: number, z: number) =>
-    x >= left && y >= 0 && z >= back && x < world.n && y < height && z < world.n && cells[index(x, y, z)] === 1;
-}
-
-/** The parts of `from` to `to` where `covered` is false. */
-function openParts(from: number, to: number, covered: (x: number) => boolean): [number, number][] {
-  const parts: [number, number][] = [];
-  for (let x = from; x < to; x++) {
-    if (covered(x)) continue;
-    const last = parts.at(-1);
-    if (last && last[1] === x) last[1] = x + 1;
-    else parts.push([x, x + 1]);
-  }
-  return parts;
-}
-
-/**
- * The rows that show, from the back to the front. The order is the floor, then `z`, then `x`: a piece
- * that sticks out moves only along `x` or `z` away from the block, so this order stays exact for it.
- */
-function rowsOf(world: World, direction: Cell): Row[] {
-  const still = gridOf(world);
-  const [sx, sy, sz] = [Math.sign(direction[0]), Math.sign(direction[1]), Math.sign(direction[2])];
-  const rows: Row[] = [];
-  const falling: Row[] = [];
+/** The blocks that show, from the back to the front. */
+function blocksOf(world: World, direction: Cell): Block[] {
+  const signs = direction.map((part) => (part > 0 ? 1 : -1));
+  const still = new Set<number>();
+  for (const body of world.bodies) if (isStill(body)) for (const cell of body.cells) still.add(keyOf(...cell));
+  const blocks: Block[] = [];
+  const falling: Block[] = [];
   for (const body of world.bodies) {
     if (body.wait > 0) continue;
-    const { lo, hi } = body;
-    const hides = isStill(body);
+    const own = new Set(body.cells.map((cell) => keyOf(...cell)));
+    const middle = AXES.map((i) => body.cells.reduce((sum, cell) => sum + cell[i] + 0.5, 0) / body.cells.length);
     const scale = body.leaves ? 0.6 + 0.4 * body.shown : 1;
-    const move: Cell = [0, body.drop, 0];
-    move[outAxis(body)] += body.out;
-    const put = (i: 0 | 1 | 2, value: number) => {
-      const middle = (lo[i] + hi[i]) / 2;
-      return middle + (value - middle) * scale + move[i];
-    };
-    for (let y = lo[1]; y < hi[1]; y++)
-      for (let z = lo[2]; z < hi[2]; z++) {
-        const inPiece = (a: number, b: number) => a >= lo[1] && a < hi[1] && b >= lo[2] && b < hi[2];
-        const covers = (a: number, b: number) => (x: number) => inPiece(a, b) || (hides && still(x, a, b));
-        const shows = {
-          end: !(hides && still(sx > 0 ? hi[0] : lo[0] - 1, y, z)),
-          flat: openParts(lo[0], hi[0], covers(y + sy, z)),
-          upright: openParts(lo[0], hi[0], covers(y, z + sz)),
-        };
-        if (!shows.end && shows.flat.length === 0 && shows.upright.length === 0) continue;
-        const row: Row = {
-          body,
-          at: [lo[0], y, z],
-          lo: [put(0, lo[0]), put(1, y), put(2, z)],
-          hi: [put(0, hi[0]), put(1, y + 1), put(2, z + 1)],
-          shows,
-        };
-        (body.drop > 0 ? falling : rows).push(row);
+    const put = ([x, y, z]: Cell): Point3 => [
+      middle[0]! + (x - middle[0]!) * scale,
+      middle[1]! + (y - middle[1]!) * scale + body.drop,
+      middle[2]! + (z - middle[2]!) * scale,
+    ];
+    const add = (at: Cell, ownCells: ReadonlySet<number>, isPart: boolean) => {
+      const near = (axis: Axis, step: number) => keyOf(...moved(at, axis, step));
+      const faces: Face[] = [];
+      for (const axis of AXES) {
+        if (Math.abs(direction[axis]) < 0.02) continue;
+        const next = near(axis, signs[axis]!);
+        if (ownCells.has(next) || (isPart && axis === body.axis && signs[axis]! < 0)) continue;
+        // The part that sticks out is shorter than its cell, so its neighbors do not cover its end.
+        if (isStill(body) && still.has(next) && !(isPart && axis === body.axis)) continue;
+        const open = AXES.map((i): [boolean, boolean] => [ownCells.has(near(i, -1)), ownCells.has(near(i, 1))]);
+        if (isPart) open[body.axis]![0] = true;
+        else if (exits.size > 0 && exits.has(near(body.axis, 1))) open[body.axis]![1] = true;
+        faces.push({ axis, open });
       }
+      if (faces.length === 0) return;
+      const lo = put(at);
+      const hi = put([at[0] + 1, at[1] + 1, at[2] + 1]);
+      if (isPart) hi[body.axis] = lo[body.axis] + body.out;
+      (body.drop > 0 ? falling : blocks).push({ body, at, lo, hi, faces });
+    };
+    const isOut = body.out > 0.001 && isStill(body);
+    const exits = new Set(isOut ? body.exits.map((cell) => keyOf(...cell)) : []);
+    // The end of a cube that sticks out is at the end of its part.
+    const cubes = isOut ? new Set([...own, ...exits]) : own;
+    for (const cell of body.cells) add(cell, cubes, false);
+    if (isOut) for (const cell of body.exits) add(cell, exits, true);
   }
-  const byPlace = (a: Row, b: Row) => (a.at[1] - b.at[1]) * sy || (a.at[2] - b.at[2]) * sz || (a.at[0] - b.at[0]) * sx;
-  rows.sort(byPlace);
-  // A piece that falls goes between the rows behind it and the rows in front of it, on the screen.
-  for (const row of falling.sort(byPlace)) {
-    const span = spanOf(row, direction);
-    const meets = rows.map((other) => {
-      const front = isInFront(other, row, direction);
-      if (!(front || isInFront(row, other, direction)) || !overlaps(span, spanOf(other, direction))) return 0;
+  const byPlace = (a: Block, b: Block) =>
+    (a.at[1] - b.at[1]) * signs[1]! || (a.at[2] - b.at[2]) * signs[2]! || (a.at[0] - b.at[0]) * signs[0]!;
+  blocks.sort(byPlace);
+  const ordered = together(blocks, direction);
+  // A piece that falls goes between the blocks behind it and the blocks in front of it, on the screen.
+  for (const block of falling.sort(byPlace)) {
+    const span = spanOf(block, direction);
+    const meets = ordered.map((other) => {
+      const front = isInFront(other, block, direction);
+      if (!(front || isInFront(block, other, direction)) || !overlaps(span, spanOf(other, direction))) return 0;
       return front ? 1 : -1;
     });
     const first = meets.indexOf(1);
-    rows.splice(first < 0 ? meets.lastIndexOf(-1) + 1 : first, 0, row);
+    ordered.splice(first < 0 ? meets.lastIndexOf(-1) + 1 : first, 0, block);
   }
-  return rows;
+  return ordered;
+}
+
+const moved = ([x, y, z]: Cell, axis: Axis, step: number): Cell => [
+  x + (axis === 0 ? step : 0),
+  y + (axis === 1 ? step : 0),
+  z + (axis === 2 ? step : 0),
+];
+
+/**
+ * The same order, with the blocks of a piece together when nothing between them is behind one of them. The
+ * screen then has fewer paths to draw.
+ */
+function together(blocks: readonly Block[], direction: Cell): Block[] {
+  // Two cells of the grid meet on the screen or not from their distance only.
+  const memo = new Map<number, boolean>();
+  const covers = (front: Block, back: Block) => {
+    const [dx, dy, dz] = AXES.map((i) => front.at[i] - back.at[i]) as [number, number, number];
+    if (dx * direction[0] < 0 || dy * direction[1] < 0 || dz * direction[2] < 0) return false;
+    const key = keyOf(dx, dy, dz);
+    let meets = memo.get(key);
+    if (meets === undefined) {
+      const cube = (x: number, y: number, z: number) => ({ lo: [x, y, z], hi: [x + 1, y + 1, z + 1] }) as const;
+      meets = overlaps(spanOf(cube(dx, dy, dz), direction), spanOf(cube(0, 0, 0), direction));
+      memo.set(key, meets);
+    }
+    return meets;
+  };
+  const left = [...blocks];
+  const ordered: Block[] = [];
+  while (left.length > 0) {
+    const first = left.shift()!;
+    ordered.push(first);
+    for (let index = 0; index < left.length; index++) {
+      const block = left[index]!;
+      if (block.body !== first.body) continue;
+      let blocked = false;
+      for (let before = 0; before < index && !blocked; before++) blocked = covers(block, left[before]!);
+      if (blocked) continue;
+      ordered.push(block);
+      left.splice(index--, 1);
+    }
+  }
+  return ordered;
 }
 
 type Span = [from: number, to: number][];
+type Box = { readonly lo: Cell; readonly hi: Cell };
 
-/** The size of a row on the screen, along the normals of the three axes. Two rows overlap if all of them do. */
-function spanOf({ lo, hi }: Row, [dx, dy, dz]: Cell): Span {
+/** The size of a box on the screen, along the normals of the three axes. Two boxes overlap if all of them do. */
+function spanOf({ lo, hi }: Box, [dx, dy, dz]: Cell): Span {
   // The weights of `x`, `y` and `z`: the normal of an axis on the screen gives 0 to this axis.
   return [
     [0, dz, -dy],
@@ -197,12 +232,12 @@ function spanOf({ lo, hi }: Row, [dx, dy, dz]: Cell): Span {
 
 const overlaps = (a: Span, b: Span) => a.every(([from, to], i) => to > b[i]![0] + 0.01 && b[i]![1] > from + 0.01);
 
-/** An axis that separates two rows tells which one is in front. With two answers, they are apart on the screen. */
-function isInFront(row: Row, other: Row, direction: Cell): boolean {
+/** An axis that separates two boxes tells which one is in front. With two answers, they are apart on the screen. */
+function isInFront(box: Box, other: Box, direction: Cell): boolean {
   let front = false;
   for (const i of AXES) {
-    const after = other.hi[i] <= row.lo[i] + EPSILON;
-    const before = row.hi[i] <= other.lo[i] + EPSILON;
+    const after = other.hi[i] <= box.lo[i] + EPSILON;
+    const before = box.hi[i] <= other.lo[i] + EPSILON;
     if (!after && !before) continue;
     if (after !== direction[i] > 0) return false;
     front = true;
@@ -219,31 +254,23 @@ export function sceneOf(world: World): Scene {
   const [ca, sa] = [Math.cos(camera.yaw), Math.sin(camera.yaw)];
   const [cb, sb] = [Math.cos(camera.pitch), Math.sin(camera.pitch)];
   const direction: Cell = [sa * cb, sb, ca * cb];
-  const project = ([px, py, pz]: Cell): Point => {
+  const project = ([px, py, pz]: Point3): Point => {
     const [x, y, z] = [px - camera.middle[0], py - camera.middle[1], pz - camera.middle[2]];
     return [
       screen.width / 2 + (x * ca - z * sa) * camera.size,
       camera.y + dip - (y * cb - (x * sa + z * ca) * sb) * camera.size,
     ];
   };
-  // `join` makes the faces of the rows of one piece overlap: their round corners would leave dots.
-  const quad = (axis: 0 | 1 | 2, row: Row, part: [number, number] | undefined, inset: number, join: number) => {
-    const { body, at } = row;
-    const [a, b] = [((axis + 1) % 3) as 0 | 1 | 2, ((axis + 2) % 3) as 0 | 1 | 2];
-    const edge = (i: 0 | 1 | 2, end: 0 | 1) => {
-      let [from, to] = [row.lo[i], row.hi[i]];
-      let open = end ? at[i] + 1 < body.hi[i] : at[i] > body.lo[i];
-      if (i === 0 && part) {
-        const cell = (to - from) / (body.hi[0] - body.lo[0]);
-        [from, to] = [from + (part[0] - body.lo[0]) * cell, from + (part[1] - body.lo[0]) * cell];
-        open = end ? part[1] < body.hi[0] : part[0] > body.lo[0];
-      }
-      const gap = open ? -join : inset;
-      return end ? to - gap : from + gap;
+  // `join` makes the faces of the cubes of one piece overlap: their round corners would leave dots.
+  const quad = ({ lo, hi }: Block, { axis, open }: Face, inset: number, join: number) => {
+    const [a, b] = [((axis + 1) % 3) as Axis, ((axis + 2) % 3) as Axis];
+    const edge = (i: Axis, end: 0 | 1) => {
+      const gap = open[i]![end] ? -join : inset;
+      return end ? hi[i] - gap : lo[i] + gap;
     };
     return CORNERS.map(([u, v]) => {
-      const point: Cell = [0, 0, 0];
-      point[axis] = direction[axis] > 0 ? row.hi[axis] : row.lo[axis];
+      const point: Point3 = [0, 0, 0];
+      point[axis] = direction[axis] > 0 ? hi[axis] : lo[axis];
       point[a] = edge(a, u);
       point[b] = edge(b, v);
       return project(point);
@@ -252,65 +279,79 @@ export function sceneOf(world: World): Scene {
 
   const shapes: Shape[] = [];
   const targets: Target[] = [];
-  const rows = rowsOf(world, direction);
-  const lastRow = new Map<Body, number>();
-  rows.forEach(({ body }, index) => lastRow.set(body, index));
-  for (let start = 0; start < rows.length;) {
-    const { body } = rows[start]!;
+  const blocks = blocksOf(world, direction);
+  const marks = new Map<Body, Block>();
+  for (const block of blocks) if (block.body.glyph && isMark(block)) marks.set(block.body, block);
+  for (let start = 0; start < blocks.length;) {
+    const { body } = blocks[start]!;
     let end = start;
     let gap = '';
+    let mark: Block | undefined;
     const faces = ['', '', ''];
-    const draw = (axis: 0 | 1 | 2, row: Row, part?: [number, number]) => {
-      if (Math.abs(direction[axis]) < 0.02) return;
-      gap += pathOf(quad(axis, row, part, 0.03, 0), true);
-      faces[axis] += pathOf(quad(axis, row, part, 0.075, 0.06), true);
-      targets.push({ key: body.key, points: quad(axis, row, part, 0, 0) });
-    };
-    for (; end < rows.length && rows[end]!.body === body; end++) {
-      const row = rows[end]!;
-      if (row.shows.end) draw(0, row);
-      for (const part of row.shows.flat) draw(1, row, part);
-      for (const part of row.shows.upright) draw(2, row, part);
+    for (; end < blocks.length && blocks[end]!.body === body; end++) {
+      const block = blocks[end]!;
+      if (marks.get(body) === block) mark = block;
+      for (const face of block.faces) {
+        gap += pathOf(quad(block, face, 0.03, 0), true);
+        faces[face.axis] += pathOf(quad(block, face, 0.085, 0.03), true);
+        targets.push({ key: body.key, points: quad(block, face, 0, 0) });
+      }
     }
     let opacity = 1;
     if (body.leaves) opacity = body.shown;
     else if (body.from > 0 && body.drop > 0) opacity = Math.min(1, Math.max(0, (body.from - body.drop) / 1.2));
-    const id = `${body.key}${body.leaves ? ':left' : ''}:${rows[start]!.at.join()}`;
+    const id = `${body.key}${body.leaves ? ':left' : ''}:${blocks[start]!.at.join()}`;
     const common = { key: body.key, opacity };
-    if (gap) shapes.push({ ...common, id: `${id}:gap`, d: gap, paint: { type: 'gap' }, line: camera.size * 0.06 });
+    shapes.push({ ...common, id: `${id}:gap`, d: gap, paint: { type: 'gap' }, line: camera.size * 0.08 });
     for (const axis of AXES)
       if (faces[axis])
         shapes.push({
           ...common,
           id: `${id}:${axis}`,
           d: faces[axis]!,
-          paint: { type: 'face', kind: body.kind, light: LIGHT[axis]! + body.fresh * 0.3 },
+          paint: { type: 'face', kind: body.kind, light: LIGHT[axis]! + shadeOf(body) + body.fresh * 0.3 },
           line: camera.size * 0.09,
         });
-    const axis = outAxis(body);
-    if (body.glyph && lastRow.get(body) === end - 1 && direction[axis] > 0.12)
-      shapes.push({ ...common, id: `${id}:glyph`, ...glyphOf(body, body.glyph), paint: { type: 'glyph' } });
+    if (mark && body.glyph) {
+      const d = glyphPath(mark, body.glyph);
+      shapes.push({ ...common, id: `${id}:glyph`, d, paint: { type: 'glyph' }, line: camera.size * 0.1 });
+    }
     start = end;
   }
   return { shapes, targets };
 
-  function glyphOf(piece: Body, glyph: Glyph) {
-    const axis = outAxis(piece);
-    const across = axis === 2 ? 0 : 2;
-    const middle = AXES.map((i) => (piece.lo[i] + piece.hi[i]) / 2);
-    const scale = Math.min(1.7, piece.hi[1] - piece.lo[1], piece.hi[across] - piece.lo[across]);
-    const strokes = GLYPHS[glyph].map((stroke) =>
-      pathOf(
-        stroke.map(([u, v]) => {
-          const point: Cell = [middle[0]!, middle[1]! + piece.drop + v * scale, middle[2]!];
-          point[axis] = piece.hi[axis] + piece.out;
-          point[across] += (axis === 2 ? u : -u) * scale;
-          return project(point);
-        }),
-        false,
-      ),
-    );
-    return { d: strokes.join(''), line: camera.size * 0.1 * Math.sqrt(scale) };
+  /** The mark goes on the end that sticks out the most in front. */
+  function isMark(block: Block): boolean {
+    const { axis, exits } = block.body;
+    if (block.body.out < 0.05 || direction[axis] < 0.12) return false;
+    if (!exits.some((cell) => cell.join() === block.at.join())) return false;
+    const before = marks.get(block.body);
+    return !before || depthOf(block) >= depthOf(before);
+  }
+
+  function depthOf({ at }: Block): number {
+    return AXES.reduce<number>((sum, i) => sum + at[i] * direction[i], 0);
+  }
+
+  function glyphPath({ body, lo, hi }: Block, glyph: Glyph): string {
+    const { axis } = body;
+    const [across, up] = axis === 1 ? ([0, 2] as const) : ([axis === 2 ? 0 : 2, 1] as const);
+    // From the front, `x` goes to the right of the screen. From the right, `z` goes to its left.
+    const [turnU, turnV] = [axis === 0 ? -1 : 1, axis === 1 ? -1 : 1];
+    return GLYPHS[glyph]
+      .map((stroke) =>
+        pathOf(
+          stroke.map(([u, v]) => {
+            const point: Point3 = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
+            point[axis] = hi[axis];
+            point[across] += u * turnU;
+            point[up] += v * turnV;
+            return project(point);
+          }),
+          false,
+        ),
+      )
+      .join('');
   }
 }
 

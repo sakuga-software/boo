@@ -4,17 +4,18 @@ import { reportKey } from '../pulls/view';
 import { sameDay } from '../ui/time';
 import {
   cellSize,
+  exitsOf,
   extentOf,
-  faceOf,
   fallOf,
   groundOf,
   PITCH,
   placeOf,
   screenSize,
   YAW,
-  type Cell,
+  type Axis,
   type Place,
 } from './layout';
+import { cubesOf, familyOf, pieceOf, type Cell, type Family } from './shape';
 
 export type Kind = 'needs' | 'ready' | 'progress' | 'draft' | 'merged';
 export type Glyph = 'cross' | 'pencil' | 'warn' | 'check';
@@ -25,6 +26,7 @@ export interface Item {
   kind: Kind;
   glyph?: Glyph;
   lines: number;
+  family: Family;
   seed: number;
 }
 
@@ -35,7 +37,7 @@ export function itemOf(report: PullRequestReport, now: Date): Item | undefined {
   const { state, number, mergedAt } = report;
   if (state === 'closed' || (state === 'merged' && !(mergedAt && sameDay(new Date(mergedAt), now)))) return undefined;
   const lines = (report.changes?.additions ?? 0) + (report.changes?.deletions ?? 0);
-  const item = { key: reportKey(report), lines, seed: number };
+  const item = { key: reportKey(report), lines, family: familyOf(report.title), seed: number };
   if (state === 'merged') return { ...item, kind: 'merged' };
   if (report.isDraft) return { ...item, kind: 'draft' };
   const group = groupOf(report);
@@ -48,6 +50,9 @@ export const itemsOf = (reports: readonly PullRequestReport[], now: Date): Item[
   reports.flatMap((report) => itemOf(report, now) ?? []).sort((a, b) => a.seed - b.seed || (a.key < b.key ? -1 : 1));
 
 export interface Body extends Place, Item {
+  /** The axis along which the piece sticks out, and the free cells where it does. */
+  axis: Axis;
+  exits: readonly Cell[];
   /** How far the piece sticks out, in cells. */
   out: number;
   outSpeed: number;
@@ -90,21 +95,28 @@ export interface World {
 const GRAVITY = 2_600;
 const OUT: Record<Kind, number> = { needs: 0.62, ready: 0.34, progress: 0, draft: 0, merged: 0 };
 const staying = (world: World) => world.bodies.filter((body) => !body.leaves);
-const faceOfItem = (item: Item) => faceOf(item.lines, item.seed + item.lines);
+const groundFor = (items: readonly Item[], screen: World['screen']) =>
+  groundOf(
+    items.map(({ lines }) => cubesOf(lines)),
+    screen,
+  );
 
 function cameraOf({ n, screen, bodies }: Pick<World, 'n' | 'screen' | 'bodies'>): Camera {
-  const found = extentOf(bodies.filter((body) => !body.leaves));
-  const extent = { ...found, height: Math.max(1, found.height) };
-  const size = cellSize(n, extent, screen);
+  const extent = extentOf(
+    bodies.filter((body) => !body.leaves),
+    n,
+  );
+  const size = cellSize(extent, screen);
   // The base stays on the same line of the screen: the block grows up.
-  const y = screen.height * 0.93 - (size * screenSize(n, extent).height) / 2;
-  const middle: Cell = [(n + extent.left) / 2, extent.height / 2, (n + extent.back) / 2];
+  const y = screen.height * 0.93 - (size * screenSize(extent).height) / 2;
+  const middle: Cell = [(extent.x[0] + extent.x[1]) / 2, extent.height / 2, (extent.z[0] + extent.z[1]) / 2];
   return { yaw: YAW, pitch: PITCH, size, y, middle };
 }
 
-const bodyOf = (item: Item, place: Place): Body => ({
+const bodyOf = (item: Item, place: Place, n: number): Body => ({
   ...item,
   ...place,
+  ...exitsOf(place, n),
   out: OUT[item.kind],
   outSpeed: 0,
   drop: 0,
@@ -116,16 +128,16 @@ const bodyOf = (item: Item, place: Place): Body => ({
   leaves: false,
 });
 
-const areaOf = (items: readonly Item[]) =>
-  items.reduce((sum, item) => sum + faceOfItem(item)[0] * faceOfItem(item)[1], 0);
+const placeFor = (item: Item, bodies: readonly Body[], n: number) =>
+  placeOf(pieceOf(item.family, cubesOf(item.lines), item.seed), item.seed, bodies, n);
 
 /** A block built again would have cells this many times larger: its tower is too high for its ground. */
-const TOO_HIGH = 1.2;
+const TOO_HIGH = 1.25;
 
 function build(items: readonly Item[], screen: World['screen']) {
-  const n = groundOf(areaOf(items), screen);
+  const n = groundFor(items, screen);
   const bodies: Body[] = [];
-  for (const item of items) bodies.push(bodyOf(item, placeOf(faceOfItem(item), item.seed, bodies, n)));
+  for (const item of items) bodies.push(bodyOf(item, placeFor(item, bodies, n), n));
   return { n, bodies };
 }
 
@@ -135,17 +147,25 @@ export function createWorld(items: readonly Item[], screen: World['screen']): Wo
   return { screen, n, bodies, camera, aim: { ...camera }, dip: 0, dipSpeed: 0 };
 }
 
+/** Puts a piece above the screen: it falls to its place after `wait` seconds. */
+function lift(world: World, body: Body, wait: number): void {
+  const cos = Math.cos(world.camera.pitch) * world.camera.size;
+  const top = Math.max(...body.cells.map((cell) => cell[1])) + 1;
+  const above = world.camera.y - (top - world.camera.middle[1]) * cos;
+  Object.assign(body, { drop: Math.max(2, (above + 70) / cos), dropSpeed: 0, wait, fresh: 1, out: 0, outSpeed: 0 });
+  body.from = body.drop;
+}
+
 /** The other pieces fall in the place of the pieces that left. */
 function settle(world: World): void {
   const bodies = staying(world);
-  for (const body of [...bodies].sort((a, b) => a.lo[1] - b.lo[1])) {
-    const count = fallOf(
-      body,
-      bodies.filter((other) => other !== body),
-    );
+  const low = (body: Body) => Math.min(...body.cells.map((cell) => cell[1]));
+  for (const body of [...bodies].sort((a, b) => low(a) - low(b))) {
+    const others = bodies.filter((other) => other !== body);
+    const count = fallOf(body, others);
     if (count === 0) continue;
-    body.lo = [body.lo[0], body.lo[1] - count, body.lo[2]];
-    body.hi = [body.hi[0], body.hi[1] - count, body.hi[2]];
+    body.cells = body.cells.map(([x, y, z]): Cell => [x, y - count, z]);
+    Object.assign(body, exitsOf(body, world.n));
     if (body.drop === 0) body.from = 0;
     body.drop += count;
   }
@@ -161,38 +181,30 @@ function aimAtBlock(world: World): void {
  * that changes its state changes its color and goes in or out.
  */
 export function syncWorld(world: World, items: readonly Item[]): void {
-  if (staying(world).length === 0) world.n = groundOf(areaOf(items), world.screen);
+  if (staying(world).length === 0) world.n = groundFor(items, world.screen);
   const next = new Map(items.map((item) => [item.key, item]));
   for (const body of staying(world)) {
     const item = next.get(body.key);
-    const [width, height] = item ? faceOfItem(item) : [0, 0];
-    const [before, beforeHeight] = faceOfItem(body);
     // A pull request that grew leaves its place, then falls again with its new size.
-    if (!item || width !== before || height !== beforeHeight) body.leaves = true;
-    else {
-      body.kind = item.kind;
-      body.lines = item.lines;
-      if (item.glyph) body.glyph = item.glyph;
-      else delete body.glyph;
-      next.delete(body.key);
+    if (!item || cubesOf(item.lines) !== cubesOf(body.lines)) {
+      body.leaves = true;
+      continue;
     }
+    body.kind = item.kind;
+    body.lines = item.lines;
+    if (item.glyph) body.glyph = item.glyph;
+    else delete body.glyph;
+    next.delete(body.key);
   }
   let count = 0;
-  const cos = Math.cos(world.camera.pitch) * world.camera.size;
   for (const item of items) {
     if (!next.has(item.key)) continue;
-    const place = placeOf(faceOfItem(item), item.seed, staying(world), world.n);
-    const body = bodyOf(item, place);
-    const above = world.camera.y - (place.hi[1] - world.camera.middle[1]) * cos;
-    body.from = Math.max(2, (above + 70) / cos);
-    body.drop = body.from;
-    body.wait = count++ * 0.13;
-    body.fresh = 1;
-    body.out = 0;
+    const body = bodyOf(item, placeFor(item, staying(world), world.n), world.n);
+    lift(world, body, count++ * 0.13);
     world.bodies.push(body);
   }
   // To build the block again is slow, and it moves every piece: only for a tower.
-  if (count > 0 && extentOf(staying(world)).height > world.n * 2.5) {
+  if (count > 0 && extentOf(staying(world), world.n).height > world.n * 2.5) {
     const again = build(items, world.screen);
     if (cameraOf({ ...again, screen: world.screen }).size > cameraOf(world).size * TOO_HIGH)
       Object.assign(world, again);
