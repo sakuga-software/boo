@@ -1,4 +1,4 @@
-import type { Cell } from './layout';
+import { extentOf, type Cell } from './layout';
 import type { Body, Glyph, Kind, World } from './world';
 
 export type Point = [x: number, y: number];
@@ -94,17 +94,17 @@ const isStill = (body: Body) => !body.leaves && body.wait <= 0 && body.drop === 
 
 /** The cells of the still pieces. A string for each cell is too slow for a frame. */
 function gridOf(world: World) {
-  const { n } = world;
-  const tall = world.bodies.reduce((height, { hi }) => Math.max(height, hi[1]), 0);
-  const cells = new Uint8Array(n * n * tall);
+  const { left, back, height } = extentOf(world.bodies);
+  const [wide, deep] = [world.n - left, world.n - back];
+  const cells = new Uint8Array(wide * deep * height);
+  const index = (x: number, y: number, z: number) => (y * deep + z - back) * wide + x - left;
   for (const body of world.bodies) {
     if (!isStill(body)) continue;
     for (let y = body.lo[1]; y < body.hi[1]; y++)
-      for (let z = body.lo[2]; z < body.hi[2]; z++)
-        cells.fill(1, (y * n + z) * n + body.lo[0], (y * n + z) * n + body.hi[0]);
+      for (let z = body.lo[2]; z < body.hi[2]; z++) cells.fill(1, index(body.lo[0], y, z), index(body.hi[0], y, z));
   }
   return (x: number, y: number, z: number) =>
-    x >= 0 && y >= 0 && z >= 0 && x < n && y < tall && z < n && cells[(y * n + z) * n + x] === 1;
+    x >= left && y >= 0 && z >= back && x < world.n && y < height && z < world.n && cells[index(x, y, z)] === 1;
 }
 
 /** The parts of `from` to `to` where `covered` is false. */

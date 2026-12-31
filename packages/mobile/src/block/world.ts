@@ -2,7 +2,19 @@ import type { PullRequestReport } from '@sakuga-software/boo-core/report';
 import { groupOf } from '../pulls/triage';
 import { reportKey } from '../pulls/view';
 import { sameDay } from '../ui/time';
-import { cellSize, faceOf, fallOf, groundOf, heightOf, PITCH, placeOf, YAW, type Cell, type Place } from './layout';
+import {
+  cellSize,
+  extentOf,
+  faceOf,
+  fallOf,
+  groundOf,
+  PITCH,
+  placeOf,
+  screenSize,
+  YAW,
+  type Cell,
+  type Place,
+} from './layout';
 
 export type Kind = 'needs' | 'ready' | 'progress' | 'draft' | 'merged';
 export type Glyph = 'cross' | 'pencil' | 'warn' | 'check';
@@ -81,12 +93,13 @@ const staying = (world: World) => world.bodies.filter((body) => !body.leaves);
 const faceOfItem = (item: Item) => faceOf(item.lines, item.seed + item.lines);
 
 function cameraOf({ n, screen, bodies }: Pick<World, 'n' | 'screen' | 'bodies'>): Camera {
-  const height = Math.max(1, heightOf(bodies.filter((body) => !body.leaves)));
-  const size = cellSize(n, height, screen);
-  const tall = height * Math.cos(PITCH) + n * (Math.sin(YAW) + Math.cos(YAW)) * Math.sin(PITCH);
+  const found = extentOf(bodies.filter((body) => !body.leaves));
+  const extent = { ...found, height: Math.max(1, found.height) };
+  const size = cellSize(n, extent, screen);
   // The base stays on the same line of the screen: the block grows up.
-  const y = screen.height * 0.93 - (size * tall) / 2;
-  return { yaw: YAW, pitch: PITCH, size, y, middle: [n / 2, height / 2, n / 2] };
+  const y = screen.height * 0.93 - (size * screenSize(n, extent).height) / 2;
+  const middle: Cell = [(n + extent.left) / 2, extent.height / 2, (n + extent.back) / 2];
+  return { yaw: YAW, pitch: PITCH, size, y, middle };
 }
 
 const bodyOf = (item: Item, place: Place): Body => ({
@@ -107,7 +120,7 @@ const areaOf = (items: readonly Item[]) =>
   items.reduce((sum, item) => sum + faceOfItem(item)[0] * faceOfItem(item)[1], 0);
 
 /** A block built again would have cells this many times larger: its tower is too high for its ground. */
-const TOO_HIGH = 1.6;
+const TOO_HIGH = 1.2;
 
 function build(items: readonly Item[], screen: World['screen']) {
   const n = groundOf(areaOf(items), screen);
@@ -178,8 +191,12 @@ export function syncWorld(world: World, items: readonly Item[]): void {
     body.out = 0;
     world.bodies.push(body);
   }
-  const again = build(items, world.screen);
-  if (cameraOf({ ...again, screen: world.screen }).size > cameraOf(world).size * TOO_HIGH) Object.assign(world, again);
+  // To build the block again is slow, and it moves every piece: only for a tower.
+  if (count > 0 && extentOf(staying(world)).height > world.n * 2.5) {
+    const again = build(items, world.screen);
+    if (cameraOf({ ...again, screen: world.screen }).size > cameraOf(world).size * TOO_HIGH)
+      Object.assign(world, again);
+  }
   aimAtBlock(world);
 }
 
