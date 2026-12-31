@@ -1,15 +1,25 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { report } from '../pulls/report-fixture';
-import { fallOf, groundOf, placeOf, type Place } from './layout';
+import { fallOf, fullnessOf, groundOf, placeOf, sidesOf, type Place } from './layout';
 import { pieceAt, sceneOf } from './scene';
-import { cubesOf, familyOf, keyOf, pieceOf, SIDES, turnsOf, type Cell, type Family } from './shape';
-import { createWorld, itemsOf, stepWorld, syncWorld, turnWorld, type Item, type World } from './world';
+import { cubesOf, FAMILIES, familyOf, keyOf, SIDES, type Cell } from './shape';
+import {
+  createWorld,
+  faceWorld,
+  itemsOf,
+  stepWorld,
+  syncWorld,
+  turnBehind,
+  turnWorld,
+  waitingBehind,
+  type Item,
+  type World,
+} from './world';
 
 const SCREEN = { width: 390, height: 320 };
 const LINES = [32, 140, 2_700, 18, 410, 900, 75, 260, 55, 1_300, 180, 12, 6_600, 90, 520, 1_100, 300];
 const KINDS = ['progress', 'progress', 'needs', 'merged', 'ready', 'progress', 'draft'] as const;
-const FAMILIES: Family[] = ['branch', 'hook', 'twist', 'brick', 'slab', 'comb', 'free'];
 const item = (seed: number, patch: Partial<Item> = {}): Item => ({
   key: `acme/web#${seed}`,
   kind: KINDS[seed % KINDS.length]!,
@@ -32,24 +42,40 @@ const assertNoOverlap = (places: readonly Place[]) => {
   assert.equal(new Set(cells).size, cells.length, 'two pieces have the same cell');
 };
 
-/** The pieces that no finger can reach: another piece hides all of their faces. */
-function hidden(world: World): string[] {
-  const { targets } = sceneOf(world);
+const QUARTERS = [0, 1, 2, 3].map((quarter) => 0.72 + (quarter * Math.PI) / 2);
+
+/** The pieces that no finger can reach, from any of these points of view. */
+function hidden(world: World, yaws = QUARTERS): string[] {
   const seen = new Set<string>();
-  for (const { points } of targets)
-    for (let u = 1; u < 6; u++)
-      for (let v = 1; v < 6; v++) {
-        const mix = (i: 0 | 1) =>
-          ((6 - u) * (6 - v) * points[0]![i] +
-            u * (6 - v) * points[1]![i] +
-            u * v * points[2]![i] +
-            (6 - u) * v * points[3]![i]) /
-          36;
-        const key = pieceAt(targets, [mix(0), mix(1)], 0);
-        if (key) seen.add(key);
-      }
+  const { yaw } = world.camera;
+  for (const from of yaws) {
+    world.camera.yaw = from;
+    const { targets } = sceneOf(world);
+    for (const { points } of targets)
+      for (let u = 1; u < 6; u++)
+        for (let v = 1; v < 6; v++) {
+          const mix = (i: 0 | 1) =>
+            ((6 - u) * (6 - v) * points[0]![i] +
+              u * (6 - v) * points[1]![i] +
+              u * v * points[2]![i] +
+              (6 - u) * v * points[3]![i]) /
+            36;
+          const key = pieceAt(targets, [mix(0), mix(1)], 0);
+          if (key) seen.add(key);
+        }
+  }
+  world.camera.yaw = yaw;
   return world.bodies.filter(({ key }) => !seen.has(key)).map(({ key }) => key);
 }
+
+/** The height of each column, on the sides of the block and in its heart. */
+function heightsOf({ bodies, n }: World): { sides: number[]; heart: number[] } {
+  const tops = Array<number>(n * n).fill(0);
+  for (const { cells } of bodies) for (const [x, y, z] of cells) tops[x * n + z] = Math.max(tops[x * n + z]!, y + 1);
+  const isSide = (_: number, at: number) => [0, n - 1].includes(Math.floor(at / n)) || [0, n - 1].includes(at % n);
+  return { sides: tops.filter(isSide), heart: tops.filter((top, at) => !isSide(top, at)) };
+}
+const mean = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
 
 test('the title of a pull request gives the family of its shape', () => {
   const families = [
@@ -65,78 +91,90 @@ test('the title of a pull request gives the family of its shape', () => {
   assert.equal(familyOf('constructor: x'), 'free');
 });
 
-test('a piece has the cubes of its size, they touch by a side, and its shape never changes', () => {
-  assert.deepEqual([0, 30, 100, 250, 500, 1_000, 2_500, 90_000].map(cubesOf), [1, 2, 3, 4, 5, 6, 8, 10]);
-  for (const family of FAMILIES)
-    for (const count of [1, 2, 3, 4, 5, 6, 8, 10])
-      for (let seed = 0; seed < 25; seed++) {
-        const cells = pieceOf(family, count, seed);
-        assert.equal(new Set(cells.map((cell) => keyOf(...cell))).size, count);
-        assert.deepEqual(pieceOf(family, count, seed), cells);
-        const all = new Set(cells.map((cell) => keyOf(...cell)));
-        const next: Cell[] = [cells[0]!];
-        all.delete(keyOf(...cells[0]!));
-        for (let at = next.pop(); at; at = next.pop())
-          for (const [x, y, z] of SIDES) {
-            const cell: Cell = [at[0] + x, at[1] + y, at[2] + z];
-            if (all.delete(keyOf(...cell))) next.push(cell);
-          }
-        assert.equal(all.size, 0, `${family} ${count} ${seed} is in two parts`);
+test('a piece has the cubes of its size, and they touch by a side', () => {
+  assert.deepEqual([0, 29, 30, 100, 250, 500, 1_000, 2_500, 90_000].map(cubesOf), [2, 2, 3, 4, 5, 6, 7, 9, 12]);
+  for (const { cells, lines } of createWorld(items(40), SCREEN).bodies) {
+    assert.equal(cells.length, cubesOf(lines));
+    const left = new Set(cells.map((cell) => keyOf(...cell)));
+    const next: Cell[] = [cells[0]!];
+    left.delete(keyOf(...cells[0]!));
+    for (let cell = next.pop(); cell; cell = next.pop())
+      for (const [a, b, c] of SIDES) {
+        const near: Cell = [cell[0] + a, cell[1] + b, cell[2] + c];
+        if (left.delete(keyOf(...near))) next.push(near);
       }
+    assert.equal(left.size, 0, 'the piece is in two parts');
+  }
 });
 
-test('the shapes are varied: the turns of a piece count for one', () => {
-  const kinds = new Set<string>();
-  for (const family of FAMILIES)
-    for (let seed = 0; seed < 60; seed++)
-      kinds.add(
-        turnsOf(pieceOf(family, 5, seed))
-          .map((turn) => turn.join(' '))
-          .sort()[0]!,
-      );
-  assert.ok(kinds.size >= 20, `${kinds.size} shapes of 5 cubes`);
-  assert.equal(turnsOf([[0, 0, 0]]).length, 1);
-  assert.equal(turnsOf(pieceOf('brick', 2, 1)).length, 3);
-  assert.ok(turnsOf(pieceOf('twist', 6, 3)).length <= 24);
+test('the same list gives the same block, and the shapes are varied', () => {
+  const [one, two] = [createWorld(items(64), SCREEN), createWorld(items(64), SCREEN)];
+  assert.deepEqual(
+    one.bodies.map(({ cells }) => cells),
+    two.bodies.map(({ cells }) => cells),
+  );
+  const shapes = new Set(
+    one.bodies.map(({ cells }) => {
+      const low = [0, 1, 2].map((i) => Math.min(...cells.map((cell) => cell[i]!)));
+      return cells
+        .map((cell) => cell.map((at, i) => at - low[i]!).join())
+        .sort()
+        .join(' ');
+    }),
+  );
+  assert.ok(shapes.size > 45, `${shapes.size} shapes for 64 pieces`);
+  const flat = one.bodies.filter(({ cells }) => new Set(cells.map((cell) => cell[1])).size === 1);
+  assert.ok(flat.length < 32, `${flat.length} pieces on one floor: the block looks like a wall of bricks`);
 });
 
-test('the block shows every piece, with no overlap and in the screen, for each count', () => {
+test('a turn of the block shows every piece, with no overlap and in the screen, for each count', () => {
   for (const count of [1, 2, 8, 20, 36, 64, 120]) {
     const world = createWorld(items(count), SCREEN);
     assert.equal(world.bodies.length, count);
     assertNoOverlap(world.bodies);
     assert.deepEqual(hidden(world), [], `${count}: hidden`);
-    for (const { points } of sceneOf(world).targets)
-      for (const [x, y] of points)
-        assert.ok(x > 0 && x < SCREEN.width && y > 0 && y < SCREEN.height, `${count}: ${x},${y} is out of the screen`);
+    for (const yaw of QUARTERS) {
+      world.camera.yaw = yaw;
+      for (const { points } of sceneOf(world).targets)
+        for (const [x, y] of points)
+          assert.ok(
+            x > 0 && x < SCREEN.width && y > 0 && y < SCREEN.height,
+            `${count}: ${x},${y} is out of the screen`,
+          );
+    }
   }
 });
 
-test('the block is full, it is not a pyramid, and no side is made of equal pieces', () => {
-  for (const count of [36, 64]) {
-    const { bodies, n } = createWorld(items(count), SCREEN);
-    const cells = bodies.flatMap((body) => body.cells);
-    const tops = new Map<string, number>();
-    for (const [x, y, z] of cells) tops.set(`${x},${z}`, Math.max(tops.get(`${x},${z}`) ?? 0, y + 1));
-    const space = [...tops.values()].reduce((sum, height) => sum + height, 0);
-    assert.ok(cells.length / space > 0.62, `${count}: ${(cells.length / space).toFixed(2)} of the space is full`);
-    const height = Math.max(...tops.values());
-    const wide = (from: number, to: number) =>
-      new Set(cells.filter(([, y]) => y >= from && y < to).map(([x, , z]) => `${x},${z}`)).size;
-    assert.ok(wide(height / 3, (height * 2) / 3) > wide(0, 1), `${count}: the middle is wider than the ground`);
-    assert.ok(cells.some(([x, , z]) => x < 0 || z < 0));
-    const sizes = new Set(
-      bodies.map(
-        (body) =>
-          new Set(body.cells.map((cell) => cell[0])).size * 10 + new Set(body.cells.map((cell) => cell[2])).size,
-      ),
-    );
-    assert.ok(sizes.size >= 7, `${count}: ${sizes.size} sizes seen from the top`);
+test('the block is a full cube: its sides and its heart have the same height, and no side has a hole', () => {
+  for (const count of [20, 36, 64, 100]) {
+    const world = createWorld(items(count), SCREEN);
+    const { sides, heart } = heightsOf(world);
+    const label = `${count} pieces, ground ${world.n}`;
+    assert.equal(fullnessOf(world.bodies, world.n), 1, `${label}: a hole on a side`);
+    assert.ok(Math.abs(mean(sides) - mean(heart)) < 1.2, `${label}: sides ${mean(sides)}, heart ${mean(heart)}`);
+    assert.ok(Math.max(...sides) - Math.min(...sides) <= 4, `${label}: the top is not flat`);
+    assert.ok(mean(sides) / world.n > 0.7 && mean(sides) / world.n < 1.5, `${label}: height ${mean(sides)}`);
+    // Each of the four sides has its part of the pieces.
+    for (const axis of [0, 2])
+      for (const end of [0, world.n - 1])
+        assert.ok(world.bodies.filter(({ cells }) => cells.some((cell) => cell[axis] === end)).length > count / 8);
+  }
+});
+
+test('a block that grows one by one stays a cube, or grows again as one', () => {
+  const world = createWorld(items(10), SCREEN);
+  for (let count = 11; count <= 60; count++) {
+    syncWorld(world, items(count));
+    rest(world);
+    const { sides, heart } = heightsOf(world);
+    assert.equal(fullnessOf(world.bodies, world.n), 1);
+    assert.ok(mean(sides) <= world.n * 2, `${count}: ${mean(sides)} floors on a ground of ${world.n}`);
     assert.ok(
-      bodies.every((body) => body.cells.some(([x, , z]) => x === n - 1 || z === n - 1)),
-      'each piece is on a wall',
+      heart.length === 0 || Math.abs(mean(sides) - mean(heart)) < 2,
+      `${count}: ${mean(sides)}, ${mean(heart)}`,
     );
   }
+  assert.equal(world.bodies.length, 60);
 });
 
 test('a piece always finds a place where something holds it, on any block', () => {
@@ -146,13 +184,16 @@ test('a piece always finds a place where something holds it, on any block', () =
     return state % max;
   };
   for (let round = 0; round < 40; round++) {
-    const n = 4 + random(4);
+    const n = 2 + random(7);
     const places: Place[] = [];
-    for (let count = 0; count < 45; count++) {
-      const cells = pieceOf(FAMILIES[random(7)]!, [1, 2, 3, 4, 5, 6, 8, 10][random(8)]!, random(1_000));
-      const place = placeOf(cells, random(1_000), places, n);
-      assert.equal(place.cells.length, cells.length);
+    for (let index = 0; index < 45; index++) {
+      const count = 1 + random(12);
+      const inFront = random(3) === 0;
+      const place = placeOf({ family: FAMILIES[random(7)]!, count, seed: random(1_000), inFront }, places, n);
+      assert.equal(place.cells.length, count);
       assert.equal(fallOf(place, places), 0);
+      const ends = sidesOf(place, n).map(({ end }) => end);
+      assert.ok(ends.length > 0 && (!inFront || ends.includes(1)));
       places.push(place);
       if (random(5) === 0) places.splice(random(places.length), 1);
     }
@@ -160,9 +201,47 @@ test('a piece always finds a place where something holds it, on any block', () =
   }
 });
 
+test('the pieces that wait for the person show first, and the block turns to them', () => {
+  const world = createWorld(items(50), SCREEN);
+  assert.deepEqual(waitingBehind(world), []);
+  const waiting = world.bodies.filter(({ kind }) => kind === 'needs' || kind === 'ready').map(({ key }) => key);
+  const unseen = new Set(hidden(world, [world.camera.yaw]));
+  assert.deepEqual(
+    waiting.filter((key) => unseen.has(key)),
+    [],
+  );
+
+  // A piece that is only behind now needs the person.
+  const calm = items(50).map((one) => ({ ...one, kind: 'progress' as const }));
+  const quiet = createWorld(calm, SCREEN);
+  const behind = quiet.bodies.find((body) => {
+    const sides = sidesOf(body, quiet.n);
+    return sides.length === 1 && sides[0]!.end < 0;
+  })!;
+  assert.ok(hidden(quiet, [0.72]).includes(behind.key));
+  syncWorld(
+    quiet,
+    calm.map((one) => (one.key === behind.key ? { ...one, kind: 'needs' as const } : one)),
+  );
+  rest(quiet);
+  assert.ok(!hidden(quiet, [quiet.camera.yaw]).includes(behind.key));
+  assert.deepEqual(waitingBehind(quiet), []);
+
+  turnBehind(quiet);
+  rest(quiet);
+  assert.deepEqual(
+    waitingBehind(quiet).map(({ key }) => key),
+    [behind.key],
+  );
+  faceWorld(quiet);
+  rest(quiet);
+  assert.deepEqual(waitingBehind(quiet), []);
+});
+
 test('new pull requests fall on the block, and hide or move no older one', () => {
-  const world = createWorld(items(12), SCREEN);
-  for (const count of [13, 16, 22, 30, 38]) {
+  const world = createWorld(items(24), SCREEN);
+  const { n } = world;
+  for (const count of [25, 28, 31]) {
     const before = new Map(world.bodies.map(({ key, cells }) => [key, cells]));
     syncWorld(world, items(count));
     assert.ok(world.bodies.some(({ drop }) => drop > 1));
@@ -170,6 +249,7 @@ test('new pull requests fall on the block, and hide or move no older one', () =>
     for (const [key, cells] of before) assert.deepEqual(world.bodies.find((body) => body.key === key)!.cells, cells);
     assertNoOverlap(world.bodies);
     assert.deepEqual(hidden(world), []);
+    assert.equal(world.n, n);
   }
 });
 
@@ -202,13 +282,13 @@ test('a pull request that changes its state goes out or in, and one that grows f
   syncWorld(world, [item(1, { kind: 'needs', glyph: 'cross', lines: 21 }), item(2, { kind: 'merged' })]);
   assert.ok(world.bodies.every(({ leaves }) => !leaves));
   rest(world);
-  assert.ok(world.bodies[0]!.out > 0.6);
+  assert.ok(world.bodies[0]!.out > 0.4);
   assert.equal(world.bodies[1]!.out, 0);
   assert.equal(sceneOf(world).shapes.filter(({ paint }) => paint.type === 'glyph').length, 1);
 
   syncWorld(world, [item(1, { kind: 'needs', lines: 5_000 }), item(2, { kind: 'merged' })]);
   rest(world);
-  assert.equal(world.bodies.find(({ seed }) => seed === 1)!.cells.length, 8);
+  assert.equal(world.bodies.find(({ seed }) => seed === 1)!.cells.length, 9);
   assert.equal(world.bodies.length, 2);
 });
 
@@ -323,7 +403,11 @@ function firstOnRay(world: World, [sx, sy]: [number, number]): string | undefine
     if (body.wait > 0) continue;
     const boxes = body.cells.map((cell) => ({ cell, long: [1, 1, 1] }));
     if (body.out > 0 && body.drop === 0)
-      for (const cell of body.exits) boxes.push({ cell, long: [0, 1, 2].map((i) => (i === body.axis ? body.out : 1)) });
+      for (const exit of body.exits) {
+        const { axis, end } = body.side;
+        const cell = exit.map((at, i) => (i === axis && end < 0 ? at + 1 - body.out : at)) as unknown as Cell;
+        boxes.push({ cell, long: [0, 1, 2].map((i) => (i === axis ? body.out : 1)) });
+      }
     for (const { cell, long } of boxes) {
       let [near, far] = [-Infinity, Infinity];
       for (const i of [0, 1, 2] as const) {
@@ -364,7 +448,7 @@ test('the drawing is the same as the one of a ray for each point, from any side 
     }
   Object.assign(world.camera, { yaw: 0.72, pitch: 0.5 });
   Object.assign(world.aim, { yaw: 0.72, pitch: 0.5 });
-  syncWorld(world, items(44));
+  syncWorld(world, items(36));
   for (let frame = 0; frame < 90; frame++) {
     stepWorld(world, 0.016);
     if (frame % 6 === 0) compare(`frame ${frame}`, 0.05);

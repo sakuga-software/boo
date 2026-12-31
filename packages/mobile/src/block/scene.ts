@@ -122,6 +122,7 @@ function blocksOf(world: World, direction: Cell): Block[] {
   const falling: Block[] = [];
   for (const body of world.bodies) {
     if (body.wait > 0) continue;
+    const { side } = body;
     const own = new Set(body.cells.map((cell) => keyOf(...cell)));
     const middle = AXES.map((i) => body.cells.reduce((sum, cell) => sum + cell[i] + 0.5, 0) / body.cells.length);
     const scale = body.leaves ? 0.6 + 0.4 * body.shown : 1;
@@ -136,18 +137,20 @@ function blocksOf(world: World, direction: Cell): Block[] {
       for (const axis of AXES) {
         if (Math.abs(direction[axis]) < 0.02) continue;
         const next = near(axis, signs[axis]!);
-        if (ownCells.has(next) || (isPart && axis === body.axis && signs[axis]! < 0)) continue;
+        if (ownCells.has(next) || (isPart && axis === side.axis && signs[axis] !== side.end)) continue;
         // The part that sticks out is shorter than its cell, so its neighbors do not cover its end.
-        if (isStill(body) && still.has(next) && !(isPart && axis === body.axis)) continue;
+        if (isStill(body) && still.has(next) && !(isPart && axis === side.axis)) continue;
         const open = AXES.map((i): [boolean, boolean] => [ownCells.has(near(i, -1)), ownCells.has(near(i, 1))]);
-        if (isPart) open[body.axis]![0] = true;
-        else if (exits.size > 0 && exits.has(near(body.axis, 1))) open[body.axis]![1] = true;
+        const [inner, outer] = side.end > 0 ? ([0, 1] as const) : ([1, 0] as const);
+        if (isPart) open[side.axis]![inner] = true;
+        else if (exits.has(near(side.axis, side.end))) open[side.axis]![outer] = true;
         faces.push({ axis, open });
       }
       if (faces.length === 0) return;
       const lo = put(at);
       const hi = put([at[0] + 1, at[1] + 1, at[2] + 1]);
-      if (isPart) hi[body.axis] = lo[body.axis] + body.out;
+      if (isPart && side.end > 0) hi[side.axis] = lo[side.axis] + body.out;
+      else if (isPart) lo[side.axis] = hi[side.axis] - body.out;
       (body.drop > 0 ? falling : blocks).push({ body, at, lo, hi, faces });
     };
     const isOut = body.out > 0.001 && isStill(body);
@@ -338,8 +341,8 @@ export function sceneOf(world: World): Scene {
 
   /** The mark goes on the end that sticks out the most in front. */
   function isMark(block: Block): boolean {
-    const { axis, exits } = block.body;
-    if (block.body.out < 0.05 || direction[axis] < 0.12) return false;
+    const { side, exits } = block.body;
+    if (block.body.out < 0.05 || direction[side.axis] * side.end < 0.12) return false;
     if (!exits.some((cell) => cell.join() === block.at.join())) return false;
     const before = marks.get(block.body);
     return !before || depthOf(block) >= depthOf(before);
@@ -350,18 +353,18 @@ export function sceneOf(world: World): Scene {
   }
 
   function glyphPath({ body, lo, hi }: Block, glyph: Glyph): string {
-    const { axis } = body;
-    const [across, up] = axis === 1 ? ([0, 2] as const) : ([axis === 2 ? 0 : 2, 1] as const);
+    const { axis, end } = body.side;
+    const across = axis === 2 ? 0 : 2;
     // From the front, `x` goes to the right of the screen. From the right, `z` goes to its left.
-    const [turnU, turnV] = [axis === 0 ? -1 : 1, axis === 1 ? -1 : 1];
+    const turn = axis === 2 ? end : -end;
     return GLYPHS[glyph]
       .map((stroke) =>
         pathOf(
           stroke.map(([u, v]) => {
             const point: Point3 = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
-            point[axis] = hi[axis];
-            point[across] += u * turnU;
-            point[up] += v * turnV;
+            point[axis] = end > 0 ? hi[axis] : lo[axis];
+            point[across] += u * turn;
+            point[1] += v;
             return project(point);
           }),
           false,

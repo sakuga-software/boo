@@ -1,9 +1,9 @@
-import { keyOf, noise, SIDES, turnsOf, type Cell } from './shape';
+import { keyOf, noise, SIDES, TASTES, type Cell, type Family } from './shape';
 
-// The places of the pieces in the block. A piece falls on the others. It holds to a wall that the person sees,
-// the front (the last `z`) or the right (the last `x`), and the rest of it goes in the block. Nothing can come
-// before a wall, so no piece hides another one. Among its turns and its places, a piece takes the one where it
-// fits best. The high floors can pass the ground to the left and to the back, where a piece hides nothing.
+// The places of the pieces in the block. The block is a full cube with four sides and a top, and it looks finished
+// from each of them. A piece does not come with its shape: it grows in the free space. It starts from a side of the
+// block, so a turn of the block always shows it, then it goes where the block needs it. The family of the piece
+// gives its way to grow. No side can have a hole. The heart of the block can have some, because nobody sees them.
 
 /** A piece in the block: the places of its cubes. */
 export interface Place {
@@ -24,16 +24,9 @@ export interface Extent {
 }
 
 export function extentOf(places: Iterable<Place>, n: number): Extent {
-  let [x0, x1, z0, z1, height] = [0, n, 0, n, 1];
-  for (const { cells } of places)
-    for (const [x, y, z] of cells) {
-      x0 = Math.min(x0, x);
-      x1 = Math.max(x1, x + 1);
-      z0 = Math.min(z0, z);
-      z1 = Math.max(z1, z + 1);
-      height = Math.max(height, y + 1);
-    }
-  return { x: [x0, x1], z: [z0, z1], height };
+  let height = 1;
+  for (const { cells } of places) for (const cell of cells) height = Math.max(height, cell[1] + 1);
+  return { x: [0, n], z: [0, n], height };
 }
 
 /** The size on the screen of a block of cells of 1 point, seen from its first point of view. */
@@ -52,108 +45,221 @@ export function cellSize(extent: Extent, screen: { width: number; height: number
   return Math.min(MAX_CELL, (screen.height * 0.82) / size.height, (screen.width * 0.8) / size.width);
 }
 
-/** The cubes that a piece has on a wall, when it goes well in the block. */
-const onWall = (cubes: number) => Math.max(1, Math.round(cubes * 0.45));
+/** Is this column on one of the four sides of the block? */
+const isSide = (x: number, z: number, n: number) => x === 0 || z === 0 || x === n - 1 || z === n - 1;
 
-/** The side of the ground that gives the largest cells to these pieces. The block is a little high. */
+/** The side of the ground that makes the block the nearest to a cube, with the largest cells. */
 export function groundOf(sizes: readonly number[], screen: { width: number; height: number }): number {
-  const area = sizes.reduce((sum, cubes) => sum + onWall(cubes), 0);
-  const found: number[] = [];
+  const total = sizes.reduce((sum, cubes) => sum + cubes, 0);
+  let best = { n: MIN_GROUND, size: 0 };
   for (let n = MIN_GROUND; n <= 14; n++) {
-    // Measured on blocks of 5 to 100 pieces: a part of the walls stays empty, and the block passes its ground.
-    const height = Math.ceil((area / (2 * n)) * 1.25);
-    const out = Math.min(1, height - 1);
-    found.push(cellSize({ x: [-out, n], z: [-out, n], height }, screen));
+    const height = total / (n * n);
+    // A block that is wider than high is a plate.
+    if (n > MIN_GROUND && height < n * 0.8) break;
+    const size = cellSize({ x: [0, n], z: [0, n], height: Math.ceil(height) + 0.5 }, screen);
+    if (size > best.size) best = { n, size };
   }
-  const best = Math.max(...found);
-  return MIN_GROUND + found.findIndex((size) => size >= best * 0.87);
+  return best.n;
 }
 
-const MIN_GROUND = 4;
-
-/** How many cells a floor can pass the ground: the high floors can be wider. */
-export const overhangOf = (n: number, floor: number): number =>
-  Math.min(floor, Math.round(n * 0.4) + Math.floor(floor / 4));
+const MIN_GROUND = 2;
 
 const COST = {
-  /** The middle of the piece is one floor higher. */
-  floor: 1,
-  /** An empty cell that nothing can fill any more, on a wall and in the block. */
-  wallHole: 0.6,
+  /** For each cube, the floors under it. */
+  floor: 1.1,
+  /** The steps between a column and its neighbors: the top of the block stays almost flat. */
+  step: 0.45,
+  /** The same for the last pieces of a new block: they make a clean top. */
+  topStep: 1.1,
+  /** An empty cell under a cube, in the heart of the block. */
   hole: 0.1,
-  /** A side that touches another piece: a good place is a place where the piece fits. */
   touch: 0.2,
-  /** One cube more or less on the walls than the piece must have. */
-  wall: 0.45,
-  disorder: 1.5,
+  /** One cube more or less on the sides than the part of the sides in the block. */
+  side: 0.4,
+  /** The piece is on one floor only. Such pieces make rows, as bricks do. */
+  flat: 2.4,
+  topFlat: 0.3,
+  disorder: 1.3,
 };
+/** How many starts a piece tries, and how many shapes from each one. */
+const STARTS = 14;
+const SHAPES = 5;
 
-/** A piece that passes the ground a little is good. Far from it, the pieces would make an arm. */
-const outCost = (cells: number) => (cells > 0 ? 0.3 * cells - 0.6 : 0);
+const stepOf = (a: number, b: number) => Math.abs(a - b) ** 1.6;
 
-const columnOf = (x: number, z: number) => (x + 500) * 1_000 + z + 500;
+/** The free space above the pieces. */
+class Space {
+  /** The first free floor of each column. */
+  readonly tops: number[];
+  readonly low: number;
+  private readonly used: Uint8Array;
 
-/** For each column of a piece, its lowest cube. */
-function bottomsOf(cells: readonly Cell[]): Cell[] {
-  const columns = new Map<number, Cell>();
-  for (const cell of cells) {
-    const found = columns.get(columnOf(cell[0], cell[2]));
-    if (!found || cell[1] < found[1]) columns.set(columnOf(cell[0], cell[2]), cell);
+  constructor(
+    readonly n: number,
+    places: readonly Place[],
+    room: number,
+  ) {
+    this.tops = Array<number>(n * n).fill(0);
+    for (const { cells } of places)
+      for (const [x, y, z] of cells) this.tops[x * n + z] = Math.max(this.tops[x * n + z]!, y + 1);
+    this.low = Math.min(...this.tops);
+    this.used = new Uint8Array(n * n * (Math.max(...this.tops) + room + 2));
+    for (const { cells } of places) for (const cell of cells) this.used[this.at(...cell)] = 1;
   }
-  return [...columns.values()];
+
+  at(x: number, y: number, z: number): number {
+    return (y * this.n + x) * this.n + z;
+  }
+
+  isIn(x: number, y: number, z: number): boolean {
+    return x >= 0 && z >= 0 && x < this.n && z < this.n && y >= 0;
+  }
+
+  isUsed(x: number, y: number, z: number): boolean {
+    return this.isIn(x, y, z) && this.used[this.at(x, y, z)] === 1;
+  }
 }
 
-/** The place where a piece falls. `seed` adds some disorder: two blocks are never the same. */
-export function placeOf(cells: readonly Cell[], seed: number, places: readonly Place[], n: number): Place {
-  const used = new Set<number>();
-  // The first floor with nothing on it nor above it, for each column of the block.
-  const floors = new Map<number, number>();
-  let top = 0;
-  for (const place of places)
-    for (const [x, y, z] of place.cells) {
-      used.add(keyOf(x, y, z));
-      floors.set(columnOf(x, z), Math.max(floors.get(columnOf(x, z)) ?? 0, y + 1));
-      top = Math.max(top, y + 1);
+/** One piece that grows from a start, or nothing if it has no room. */
+function growFrom(space: Space, start: Cell, count: number, family: Family, seeds: [number, number]) {
+  const { n, tops, low } = space;
+  const taste = TASTES[family];
+  const cells: Cell[] = [start];
+  const own = new Set([space.at(...start)]);
+  // The free floor of each column that the piece already has.
+  const raised = new Map([[start[0] * n + start[2], start[1] + 1]]);
+  while (cells.length < count) {
+    const last = cells.at(-1)!;
+    const before = cells.at(-2);
+    let best: { score: number; cell: Cell } | undefined;
+    const seen = new Set<number>();
+    for (const [px, py, pz] of cells)
+      for (const [dx, dy, dz] of SIDES) {
+        const [x, y, z] = [px + dx, py + dy, pz + dz];
+        if (!space.isIn(x, y, z)) continue;
+        const at = space.at(x, y, z);
+        if (seen.has(at) || own.has(at)) continue;
+        seen.add(at);
+        const gap = y - (raised.get(x * n + z) ?? tops[x * n + z]!);
+        if (gap < 0 || (gap > 0 && isSide(x, z, n))) continue;
+        let touches = 0;
+        for (const [a, b, c] of SIDES)
+          if (space.isIn(x + a, y + b, z + c) && own.has(space.at(x + a, y + b, z + c))) touches++;
+        const step = [x - last[0], y - last[1], z - last[2]];
+        const isTip = Math.abs(step[0]!) + Math.abs(step[1]!) + Math.abs(step[2]!) === 1;
+        const isStraight = isTip && before && step.every((part, i) => part === last[i]! - before[i]!);
+        const score =
+          (low - y) * 0.8 +
+          // To cover a well in the heart is good: the next pieces can then go over it.
+          Math.min(gap, 4) * 0.3 +
+          (touches - 1) * taste.touch +
+          (isTip ? taste.tip : 0) +
+          (isStraight ? taste.straight : 0) +
+          (dy !== 0 ? taste.up : 0) +
+          noise(...seeds, cells.length, at) * 2.4;
+        if (!best || score > best.score) best = { score, cell: [x, y, z] };
+      }
+    if (!best) return undefined;
+    const [x, y, z] = best.cell;
+    cells.push(best.cell);
+    own.add(space.at(x, y, z));
+    raised.set(x * n + z, y + 1);
+  }
+  return { cells, raised };
+}
+
+/** How bad the block is with this piece: 0 is a flat block with no hole. */
+function costOf(
+  space: Space,
+  { cells, raised }: { cells: readonly Cell[]; raised: ReadonlyMap<number, number> },
+  isTop: boolean,
+) {
+  const { n, tops, low } = space;
+  let [floors, touches, sides] = [0, 0, 0];
+  const counts = new Map<number, number>();
+  for (const [x, y, z] of cells) {
+    floors += y - low;
+    if (isSide(x, z, n)) sides++;
+    counts.set(x * n + z, (counts.get(x * n + z) ?? 0) + 1);
+    for (const [a, b, c] of SIDES) if (space.isUsed(x + a, y + b, z + c)) touches++;
+  }
+  let [steps, holes] = [0, 0];
+  for (const [column, top] of raised) {
+    holes += Math.min(4, top - tops[column]! - counts.get(column)!);
+    const [x, z] = [Math.floor(column / n), column % n];
+    for (const [a, , c] of SIDES) {
+      if (a === 0 && c === 0) continue;
+      const near = (x + a) * n + z + c;
+      if (x + a < 0 || z + c < 0 || x + a >= n || z + c >= n) continue;
+      const now = raised.get(near);
+      // Two columns of the piece see each other two times.
+      steps += (stepOf(top, now ?? tops[near]!) - stepOf(tops[column]!, tops[near]!)) * (now === undefined ? 1 : 0.5);
     }
-  const last = n - 1;
-  const wanted = onWall(cells.length);
-  const out = overhangOf(n, top + 1);
+  }
+  const wanted = Math.max(1, (cells.length * 4 * (n - 1)) / (n * n));
+  const flat = isTop ? COST.topFlat : COST.flat;
+  const isFlat = cells.length > 2 && cells.every((cell) => cell[1] === cells[0]![1]);
+  return (
+    (floors / Math.sqrt(cells.length)) * COST.floor +
+    steps * (isTop ? COST.topStep : COST.step) +
+    holes * COST.hole -
+    touches * COST.touch +
+    Math.abs(sides - wanted) * COST.side +
+    (isFlat ? flat : 0)
+  );
+}
+
+export interface Seedling {
+  family: Family;
+  /** The count of cubes. */
+  count: number;
+  seed: number;
+  /** The piece waits for the person: it starts from one of the two sides in front. */
+  inFront?: boolean;
+  /** One of the last pieces of a new block. */
+  isTop?: boolean;
+}
+
+/** Grows a piece on the others, at the place and with the shape that the block needs the most. */
+export function placeOf(
+  { family, count, seed, inFront, isTop = false }: Seedling,
+  places: readonly Place[],
+  n: number,
+): Place {
+  const space = new Space(n, places, count);
+  const starts: { cell: Cell; order: number }[] = [];
+  for (let x = 0; x < n; x++)
+    for (let z = 0; z < n; z++) {
+      if (!isSide(x, z, n) || (inFront && x < n - 1 && z < n - 1)) continue;
+      const y = space.tops[x * n + z]!;
+      starts.push({ cell: [x, y, z], order: y + noise(seed, x, z) });
+    }
+  starts.sort((a, b) => a.order - b.order);
   let best: { cost: number; cells: Cell[] } | undefined;
-  turnsOf(cells).forEach((turn, index) => {
-    const bottoms = bottomsOf(turn);
-    const [wide, deep] = [0, 2].map((i) => Math.max(...turn.map((cell) => cell[i]!)) + 1) as [number, number];
-    const middle = turn.reduce((sum, cell) => sum + cell[1] + 0.5, 0) / turn.length;
-    const tryAt = (x: number, z: number) => {
-      const y = bottoms.reduce((floor, [a, b, c]) => Math.max(floor, (floors.get(columnOf(x + a, z + c)) ?? 0) - b), 0);
-      let [cost, held] = [0, false];
-      for (const [a, b, c] of bottoms) {
-        const [cx, floor, cz] = [x + a, y + b, z + c];
-        const passes = Math.max(-cx, -cz, 0);
-        if (passes > overhangOf(n, floor)) return;
-        const below = floors.get(columnOf(cx, cz)) ?? 0;
-        if (below === floor && (floor > 0 || passes === 0)) held = true;
-        // Out of the ground, the empty cells under a piece are air.
-        else if (passes === 0)
-          cost += Math.min(3, floor - below) * (cx === last || cz === last ? COST.wallHole : COST.hole);
-      }
-      if (!held) return;
-      let walls = 0;
-      for (const [a, b, c] of turn) {
-        if (x + a === last || z + c === last) walls++;
-        for (const [da, db, dc] of SIDES) if (used.has(keyOf(x + a + da, y + b + db, z + c + dc))) cost -= COST.touch;
-      }
-      cost +=
-        (y + middle) * COST.floor +
-        Math.abs(walls - wanted) * COST.wall +
-        outCost(Math.max(-x, -z)) +
-        noise(seed, x, z, index) * COST.disorder;
-      if (!best || cost < best.cost) best = { cost, cells: turn.map(([a, b, c]): Cell => [x + a, y + b, z + c]) };
-    };
-    // One side of the piece is on a wall.
-    for (let x = -out; x + wide <= n; x++) tryAt(x, n - deep);
-    for (let z = -out; z + deep < n; z++) tryAt(n - wide, z);
+  starts.slice(0, STARTS).forEach(({ cell }, index) => {
+    for (let shape = 0; shape < SHAPES; shape++) {
+      const grown = growFrom(space, cell, count, family, [seed, index * SHAPES + shape]);
+      if (!grown) continue;
+      const cost = costOf(space, grown, isTop) + noise(seed, index, shape, 5) * COST.disorder;
+      if (!best || cost < best.cost) best = { cost, cells: grown.cells };
+    }
   });
+  // A piece can always go up from its start, so there is always one.
   return { cells: best!.cells };
+}
+
+/** The part of the four sides that is full, under the top of each column: 1 is a block with no hole to see. */
+export function fullnessOf(places: readonly Place[], n: number): number {
+  const tops = new Map<number, number>();
+  let count = 0;
+  for (const { cells } of places)
+    for (const [x, y, z] of cells) {
+      if (!isSide(x, z, n)) continue;
+      count++;
+      tops.set(x * n + z, Math.max(tops.get(x * n + z) ?? 0, y + 1));
+    }
+  const space = [...tops.values()].reduce((sum, top) => sum + top, 0);
+  return space === 0 ? 1 : count / space;
 }
 
 /** How many cells a piece falls when the pieces under it leave. */
@@ -168,9 +274,35 @@ export function fallOf({ cells }: Place, others: readonly Place[]): number {
   return count;
 }
 
-/** The wall where a piece sticks out, the one where it has the most cubes, and the free cells in front of them. */
-export function exitsOf({ cells }: Place, n: number): { axis: Axis; exits: Cell[] } {
-  const front = cells.filter((cell) => cell[2] === n - 1).map(([x, y]): Cell => [x, y, n]);
-  const right = cells.filter((cell) => cell[0] === n - 1).map(([, y, z]): Cell => [n, y, z]);
-  return front.length >= right.length ? { axis: 2, exits: front } : { axis: 0, exits: right };
+/** A side of the block: an axis, and its high end (1) or its low end (-1). */
+export interface Side {
+  axis: Axis;
+  end: 1 | -1;
+}
+
+/** The two sides in front come first. */
+const BLOCK_SIDES: readonly Side[] = [
+  { axis: 2, end: 1 },
+  { axis: 0, end: 1 },
+  { axis: 2, end: -1 },
+  { axis: 0, end: -1 },
+];
+
+const isOn = (cell: Cell, { axis, end }: Side, n: number) => cell[axis] === (end > 0 ? n - 1 : 0);
+
+/** The sides of the block where a piece shows. */
+export const sidesOf = ({ cells }: Place, n: number): Side[] =>
+  BLOCK_SIDES.filter((side) => cells.some((cell) => isOn(cell, side, n)));
+
+/** The side where a piece sticks out, the one where it has the most cubes, and the free cells in front of them. */
+export function exitsOf({ cells }: Place, n: number): { side: Side; exits: Cell[] } {
+  let best: { side: Side; exits: Cell[]; score: number } | undefined;
+  BLOCK_SIDES.forEach((side, index) => {
+    const on = cells.filter((cell) => isOn(cell, side, n));
+    const score = on.length === 0 ? 0 : on.length + (index < 2 ? 1.5 : 0);
+    if (best && score <= best.score) return;
+    const exits = on.map((cell) => cell.map((at, i) => (i === side.axis ? at + side.end : at)) as unknown as Cell);
+    best = { side, exits, score };
+  });
+  return { side: best!.side, exits: best!.exits };
 }

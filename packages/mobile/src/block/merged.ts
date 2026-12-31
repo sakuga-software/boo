@@ -16,7 +16,7 @@ export const MERGED_DAYS = 7;
 /** With more pieces than this, they are too small for a finger: the oldest merges leave the block. */
 const MAX_PIECES = 64;
 const MIN_MERGED = 12;
-/** The size of a pull request that nobody knows any more: 3 cubes. */
+/** The size of a pull request that nobody knows any more: 4 cubes. */
 const UNKNOWN_LINES = 150;
 
 type Merged = Pick<MergedPull, 'repo' | 'number' | 'title' | 'changes'> & { mergedAt: string | null };

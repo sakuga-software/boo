@@ -6,15 +6,17 @@ import {
   exitsOf,
   extentOf,
   fallOf,
+  fullnessOf,
   groundOf,
   PITCH,
   placeOf,
   screenSize,
+  sidesOf,
   YAW,
-  type Axis,
   type Place,
+  type Side,
 } from './layout';
-import { cubesOf, familyOf, pieceOf, type Cell, type Family } from './shape';
+import { cubesOf, familyOf, type Cell, type Family } from './shape';
 
 export const KINDS = ['needs', 'ready', 'progress', 'draft', 'merged'] as const;
 export type Kind = (typeof KINDS)[number];
@@ -70,8 +72,8 @@ export const itemsOf = (reports: readonly PullRequestReport[]): Item[] =>
   reports.flatMap((report) => itemOf(report) ?? []).sort((a, b) => a.seed - b.seed || (a.key < b.key ? -1 : 1));
 
 export interface Body extends Place, Item {
-  /** The axis along which the piece sticks out, and the free cells where it does. */
-  axis: Axis;
+  /** The side where the piece sticks out, and the free cells where it does. */
+  side: Side;
   exits: readonly Cell[];
   /** How far the piece sticks out, in cells. */
   out: number;
@@ -119,7 +121,9 @@ export interface World {
 const GRAVITY = 2_600;
 const GHOST = 0.14;
 // Red comes out the most: a large piece that can wait must not be louder than a small one that needs the person.
-const OUT: Record<Kind, number> = { needs: 0.66, ready: 0.18, progress: 0, draft: 0, merged: 0 };
+const OUT: Record<Kind, number> = { needs: 0.42, ready: 0.14, progress: 0, draft: 0, merged: 0 };
+/** How much a piece waits for the person. */
+const weightOf = ({ kind }: Item) => ({ needs: 5, ready: 1, progress: 0, draft: 0, merged: 0 })[kind];
 const staying = (world: World) => world.bodies.filter((body) => !body.leaves);
 const groundFor = (items: readonly Item[], screen: World['screen']) =>
   groundOf(
@@ -155,16 +159,26 @@ const bodyOf = (item: Item, place: Place, n: number): Body => ({
   leaves: false,
 });
 
-const placeFor = (item: Item, bodies: readonly Body[], n: number, arrangement: number) =>
-  placeOf(pieceOf(item.family, cubesOf(item.lines), item.seed), item.seed + arrangement * 7_919, bodies, n);
-
-/** A block built again would have cells this many times larger: its tower is too high for its ground. */
-const TOO_HIGH = 1.25;
+const placeFor = (item: Item, bodies: readonly Body[], n: number, arrangement: number, isTop = false) =>
+  placeOf(
+    {
+      family: item.family,
+      count: cubesOf(item.lines),
+      seed: item.seed + arrangement * 7_919,
+      inFront: weightOf(item) > 0,
+      isTop,
+    },
+    bodies,
+    n,
+  );
 
 function build(items: readonly Item[], screen: World['screen'], arrangement: number) {
   const n = groundFor(items, screen);
   const bodies: Body[] = [];
-  for (const item of items) bodies.push(bodyOf(item, placeFor(item, bodies, n, arrangement), n));
+  items.forEach((item, index) => {
+    const isTop = index >= items.length * 0.75;
+    bodies.push(bodyOf(item, placeFor(item, bodies, n, arrangement, isTop), n));
+  });
   return { n, bodies };
 }
 
@@ -184,6 +198,7 @@ export const worldOf = (pieces: readonly (Item & Place)[], n: number, arrangemen
 
 function start(bodies: Body[], n: number, arrangement: number, screen: World['screen']): World {
   const camera = cameraOf({ n, bodies, screen });
+  camera.yaw = YAW + bestFace(bodies, n) * QUARTER;
   return { screen, n, bodies, arrangement, camera, aim: { ...camera }, dip: 0, dipSpeed: 0 };
 }
 
@@ -194,11 +209,50 @@ export function resizeWorld(world: World, screen: World['screen']): void {
   Object.assign(world.camera, { size: world.aim.size, y: world.aim.y, middle: world.aim.middle });
 }
 
-/** The camera goes back to the first point of view, where every piece shows. */
+// A face is a point of view on two sides and the top. There are four, one for each quarter of a turn.
+const QUARTER = Math.PI / 2;
+const faceOf = (yaw: number) => ((Math.round((yaw - YAW) / QUARTER) % 4) + 4) % 4;
+
+/** The sides that each face shows, as `axis` and `end`. */
+const FACES = [
+  ['2:1', '0:1'],
+  ['0:1', '2:-1'],
+  ['2:-1', '0:-1'],
+  ['0:-1', '2:1'],
+];
+
+const showsFrom = (place: Place, n: number, face: number) =>
+  sidesOf(place, n).some(({ axis, end }) => FACES[face]!.includes(`${axis}:${end}`));
+
+/** The face with the most pieces that wait for the person. */
+function bestFace(bodies: readonly Body[], n: number): number {
+  const scores = FACES.map((_, face) =>
+    bodies.reduce((sum, body) => sum + (weightOf(body) > 0 && showsFrom(body, n, face) ? weightOf(body) : 0), 0),
+  );
+  return scores.indexOf(Math.max(...scores));
+}
+
+/** The camera goes to the face where the most pieces wait for the person. */
 export function faceWorld(world: World): void {
-  const turns = Math.round((world.camera.yaw - YAW) / (2 * Math.PI));
-  world.aim.yaw = YAW + turns * 2 * Math.PI;
+  turnTo(world, bestFace(staying(world), world.n));
+}
+
+/** Shows the two sides that are behind. */
+export function turnBehind(world: World): void {
+  turnTo(world, (faceOf(world.aim.yaw) + 2) % 4);
+}
+
+/** Turns to a face by the shortest way. */
+function turnTo(world: World, face: number): void {
+  const yaw = YAW + face * QUARTER;
+  world.aim.yaw = yaw + Math.round((world.camera.yaw - yaw) / (4 * QUARTER)) * 4 * QUARTER;
   world.aim.pitch = PITCH;
+}
+
+/** The pieces that wait for the person on the two sides behind. */
+export function waitingBehind(world: World): Body[] {
+  const face = faceOf(world.aim.yaw);
+  return staying(world).filter((body) => weightOf(body) > 0 && !showsFrom(body, world.n, face));
 }
 
 /** Puts a piece above the screen: it falls to its place after `wait` seconds. */
@@ -264,21 +318,35 @@ export function syncWorld(world: World, items: readonly Item[], partial = false)
     lift(world, body, count++ * 0.13);
     world.bodies.push(body);
   }
-  // To build the block again is slow, and it moves every piece: only for a tower.
-  if (count > 0 && extentOf(staying(world), world.n).height > world.n * 2.5) {
-    const again = build(items, world.screen, world.arrangement);
-    if (cameraOf({ ...again, screen: world.screen }).size > cameraOf(world).size * TOO_HIGH)
-      Object.assign(world, again);
-  }
+  tidy(world);
   aimAtBlock(world);
+  // A block that the person turned stays as it is: the screen turns it back later.
+  if (Math.abs(world.aim.yaw - YAW - Math.round((world.aim.yaw - YAW) / QUARTER) * QUARTER) < 0.01) faceWorld(world);
 }
+
+/** The block is not a cube any more, or it has holes on its sides: the pieces grow again, in the same order. */
+function tidy(world: World): void {
+  const bodies = staying(world);
+  if (bodies.length === 0) return;
+  const { height } = extentOf(bodies, world.n);
+  const isOut = height > world.n * 1.8 || height < world.n * 0.5;
+  if ((isOut && groundFor(bodies, world.screen) !== world.n) || fullnessOf(bodies, world.n) < FULL)
+    rebuild(world, bodies);
+}
+
+/** With less than this part of its sides full, the block is not clean. */
+const FULL = 0.85;
 
 /**
  * Builds the block again, for a person who asks for it: the pieces go, then they fall one after the other in
- * the order of `items`, at other places. Each pull request keeps its piece.
+ * the order of `items`, with other shapes at other places.
  */
 export function arrangeWorld(world: World, items: readonly Item[]): void {
   world.arrangement++;
+  rebuild(world, items);
+}
+
+function rebuild(world: World, items: readonly Item[]): void {
   for (const body of world.bodies) body.leaves = true;
   const { n, bodies } = build(items, world.screen, world.arrangement);
   world.n = n;
@@ -286,6 +354,7 @@ export function arrangeWorld(world: World, items: readonly Item[]): void {
   const step = Math.min(0.08, 1.5 / Math.max(1, bodies.length));
   world.bodies.push(...bodies);
   aimAtBlock(world);
+  faceWorld(world);
   bodies.forEach((body, index) => {
     lift(world, body, 0.25 + index * step);
     body.fresh = 0;
@@ -366,7 +435,10 @@ export function stepWorld(world: World, dt: number, calm = false, dragged = fals
   }
   if (left) {
     world.bodies = world.bodies.filter((body) => !body.leaves || body.shown > 0);
-    if (!world.bodies.some((body) => body.leaves)) settle(world);
+    if (!world.bodies.some((body) => body.leaves)) {
+      settle(world);
+      tidy(world);
+    }
     aimAtBlock(world);
     moves = true;
   }
