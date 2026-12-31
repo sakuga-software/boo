@@ -92,7 +92,9 @@ The first tab shows all the pull requests as one block (`src/block`), and the **
   button hides them), purple merged today. The red and the green pieces stick out. A tap opens the pull request.
 - **The size of a piece** shows the lines that change: under 100, 600, 2,000, or more (`faceOf`).
 - **No piece hides another one.** The ground does not change and the block only grows up, and each piece has
-  an end on the front or on the right (`placeOf`). A new pull request falls on the top. When one leaves, the
+  an end on the front or on the right (`placeOf`). Half of a piece or more rests on something, so the pieces under
+  it do not decide its size. The high floors can be wider than the ground, to the left and to the back: a piece
+  hides nothing there. A new pull request falls on the top. When one leaves, the
   pieces above it fall. If the tower gets too high for its ground, the block is built again on a larger one.
 - **The files.** `layout.ts` gives the places, `world.ts` the motion, `scene.ts` the paths to draw. The three are
   pure and have tests: one compares the drawing with a ray for each point of the screen. `block-view.tsx` draws the

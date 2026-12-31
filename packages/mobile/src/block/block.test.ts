@@ -66,6 +66,54 @@ test('the block shows every piece, with no overlap and in the screen, for each c
   }
 });
 
+test('the pieces under a new one do not decide its size, and the high floors pass the ground', () => {
+  let wider = 0;
+  let overhangs = 0;
+  for (const count of [12, 20, 36, 64]) {
+    const { bodies, n } = createWorld(items(count), SCREEN);
+    const used = cellsOf(bodies);
+    for (const { lo, hi, side, lines, seed } of bodies) {
+      // The place never cuts a piece.
+      const [from, to] = side === 'front' ? [lo[0], hi[0]] : [lo[2], hi[2]];
+      assert.deepEqual([to - from, hi[1] - lo[1]], faceOf(lines, seed + lines));
+      const held = Array.from({ length: to - from }, (_, i) => from + i).filter((at) =>
+        lo[1] === 0
+          ? at >= 0
+          : used.has(side === 'front' ? `${at},${lo[1] - 1},${n - 1}` : `${n - 1},${lo[1] - 1},${at}`),
+      ).length;
+      assert.ok(held * 2 >= to - from, 'half of a piece or more rests on something');
+      if (held < to - from) overhangs++;
+      if (from < 0) {
+        wider++;
+        assert.ok(lo[1] > 0, 'the first floor stays on the ground');
+      }
+    }
+  }
+  assert.ok(wider >= 8, `${wider} pieces pass the ground`);
+  assert.ok(overhangs >= 12, `${overhangs} pieces have nothing under a part of them`);
+});
+
+test('a piece always finds a place, on any block', () => {
+  let state = 7;
+  const random = (max: number) => {
+    state = (state * 48_271) % 2_147_483_647;
+    return state % max;
+  };
+  for (let round = 0; round < 400; round++) {
+    const n = 4 + random(4);
+    const places: Place[] = [];
+    for (let count = 0; count < 45; count++) {
+      const face = faceOf([20, 300, 900, 5_000][random(4)]!, random(2));
+      const place = placeOf(face, random(1_000), places, n);
+      const [from, to] = place.side === 'front' ? [place.lo[0], place.hi[0]] : [place.lo[2], place.hi[2]];
+      assert.deepEqual([to - from, place.hi[1] - place.lo[1]], face);
+      places.push(place);
+      if (random(5) === 0) places.splice(random(places.length), 1);
+    }
+    assert.equal(cellsOf(places).size, volume(places));
+  }
+});
+
 test('new pull requests fall on the block, and hide no older one', () => {
   const world = createWorld(items(8), SCREEN);
   for (const count of [9, 12, 18, 28, 40]) {
@@ -124,9 +172,10 @@ test('a list that was empty, or that grows a lot, gets a ground of the right siz
   rest(world);
   assert.equal(world.n, createWorld(items(60), SCREEN).n);
   const small = createWorld(items(2), SCREEN);
-  syncWorld(small, items(80));
-  assert.ok(small.n > createWorld(items(2), SCREEN).n);
-  assert.deepEqual(new Set(small.bodies.map(({ key }) => key)).size, 80);
+  const { n } = small;
+  syncWorld(small, items(110));
+  assert.ok(small.n > n);
+  assert.deepEqual(new Set(small.bodies.map(({ key }) => key)).size, 110);
 });
 
 test('with less motion, the pieces are at their place at once', () => {
@@ -195,7 +244,7 @@ test('the pieces come from the reports: a merge of an older day and a closed pul
 
 test('the ground is larger for more pieces', () => {
   assert.ok(groundOf(20, SCREEN) < groundOf(200, SCREEN));
-  const place = placeOf([1, 1], 1, [], 3);
+  const place = placeOf([1, 1], 1, [], 4);
   assert.equal(place.lo[1], 0);
 });
 
