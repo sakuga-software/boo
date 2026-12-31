@@ -16,11 +16,13 @@ const CRITICAL_CHANGE = /\bcritical change \(([^()\n]{1,120})\)/gi;
 const CRITICAL = /\*\*CRITICAL\*\*(?:[ \t]*[—–:-]+[ \t]*([^\n]+))?/g;
 // Cubic writes "**Requires human review**: why".
 const HUMAN =
-  /((?:[^\s.;:!?]+[ \t]+){1,3})?\b(?:requires?|needs?)[ \t]+(?:a[ \t]+)?(?:human|manual)[ \t]+review\b(?:\**[ \t]*:[ \t]*\**([^\n]+))?/gi;
+  /((?:[^\s.;:!?]+[ \t]+){1,40})?\b(?:requires?|needs?)[ \t]+(?:a[ \t]+)?(?:human|manual)[ \t]+review\b(?:\**[ \t]*:[ \t]*\**([^\n]+))?/gi;
 const HUMAN_AFTER =
-  /((?:[^\s.;:!?]+[ \t]+){1,3})?\b(?:human|manual)[ \t]+review[ \t]+(?:is[ \t]+)?(?:required|needed)\b/gi;
-// The negation can come some words before: "does not really need human review".
-const NOT = /(?:^|\s)(?:not|no|never|without|\w+n['’]t)\s/i;
+  /((?:[^\s.;:!?]+[ \t]+){1,40})?\b(?:human|manual)[ \t]+review[ \t]+(?:is[ \t]+)?(?:required|needed)\b/gi;
+// A mark that is missed costs more than a false one, so only a clear negation of the same clause counts:
+// "does not really need", "no longer needs", "no human review needed". "No issue, needs human review" is a mark.
+const CLAUSE = /,|\b(?:and|but|so|or|then)\b/i;
+const NOT = /(?:^|\s)(?:(?:not|never|\w+n['’]t)\s.*|(?:no|no longer|without)\s+)$/i;
 
 function clean(text: string | undefined): string | null {
   const words = (text ?? '')
@@ -36,7 +38,7 @@ function marksIn(text: string, by: string | null): AttentionMark[] {
   // A mark in code is a quote, not a mark.
   const prose = text.replace(/```[\s\S]*?(?:```|$)/g, '').replace(/`[^`\n]*`/g, '');
   const human = [...prose.matchAll(HUMAN), ...prose.matchAll(HUMAN_AFTER)].filter(
-    ([, before]) => !NOT.test(before ?? ''),
+    ([, before]) => !NOT.test((before ?? '').split(CLAUSE).at(-1)!),
   );
   return [
     ...[...prose.matchAll(CRITICAL_CHANGE), ...prose.matchAll(CRITICAL)].map(([, why]): AttentionMark => ({

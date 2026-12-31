@@ -50,6 +50,17 @@ test('a review of a bot and a description can ask for a person, with a reason', 
   assert.deepEqual(marks('Needs a human review\nNeeds human review: the prices'), [['human review', 'the prices']]);
 });
 
+test('a negation of another clause does not hide a mark', () => {
+  for (const text of [
+    'No issues, needs human review',
+    'No issues found but needs human review',
+    'Not tested and needs human review',
+    'No migration needs human review',
+    'It is not small, so it requires human review',
+  ])
+    assert.deepEqual(marks(text), [['human review', null]], text);
+});
+
 test('a sentence with the word critical, a negation or a quote in code is no mark', () => {
   for (const text of [
     'A critical change that the review did not verify (see above)',
@@ -60,6 +71,7 @@ test('a sentence with the word critical, a negation or a quote in code is no mar
     'It no longer needs human review',
     'It does not really need human review',
     'It does not seem to need a human review',
+    'It does not seem to me that this small change would really need human review',
     'The mark `**CRITICAL**` and `needs human review`',
     '```\nCritical change (payments)\n```',
   ])
