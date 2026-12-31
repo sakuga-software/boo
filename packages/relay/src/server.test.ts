@@ -26,6 +26,8 @@ interface FakeGitHub extends GitHubApi {
   /** The merges that GitHub did: the token, the pull request, the method and the sha. */
   merges: string[];
   deletes: string[];
+  /** The error of the next read of the files. */
+  filesRefusal?: GitHubError;
   /** The error of the next merge, if GitHub refuses it. */
   mergeRefusal?: GitHubError;
   deleteFails: boolean;
@@ -74,6 +76,15 @@ function fakeGitHub(): FakeGitHub {
       sha: 'a'.repeat(40),
       state: 'open',
     }),
+    pullFiles: async () => {
+      if (fake.filesRefusal) throw fake.filesRefusal;
+      return {
+        files: [
+          { path: 'a.ts', status: 'modified', additions: 1, deletions: 0, patch: '@@ -1 +1,2 @@\n+b', cut: false },
+        ],
+        more: false,
+      };
+    },
     merge: async (token, repo, number, { method, sha }) => {
       const refusal = fake.mergeRefusal;
       fake.mergeRefusal = undefined;
@@ -1201,4 +1212,49 @@ test('a merge asks the tracker to read the pull request again, and a refused mer
   gitHub.mergeRefusal = new GitHubError('GitHub answered 405', 405, 'Pull Request is not mergeable');
   assert.equal((await merge(base, session, request)).status, 409);
   assert.deepEqual(changes, ['pull_request acme/web#7']);
+});
+
+test('GET /pull gives the description, the media and the files, with the head that GitHub has now', async (t) => {
+  const { base, gitHub, store } = await startStatefulRelay(t);
+  const comment = (body: string) => ({ user: { login: 'bob' }, body, created_at: '', updated_at: '' });
+  const pull = { repo: 'acme/web', number: 7, title: 'PR', url: 'https://github.com/acme/web/pull/7' };
+  const snapshot = {
+    ...snapshotOf('old'),
+    body: 'Text https://a.test/first.png',
+    comments: [comment('https://a.test/old.webm'), comment('https://a.test/new.webm')],
+  };
+  store.savePull(pull, { snapshot }, Date.now());
+  store.savePull({ ...pull, repo: 'acme/secret' }, { snapshot }, Date.now());
+  const session = await login(base, 'ghu_alice');
+  const read = (query: string, token = session) =>
+    fetch(`${base}/pull?${query}`, { headers: { authorization: `Bearer ${token}` } });
+
+  const response = await read('repo=acme/web&number=7');
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await response.json(), {
+    repo: 'acme/web',
+    number: 7,
+    head: 'a'.repeat(40),
+    body: 'Text https://a.test/first.png',
+    media: [
+      { kind: 'video', url: 'https://a.test/new.webm', name: 'New' },
+      { kind: 'video', url: 'https://a.test/old.webm', name: 'Old' },
+      { kind: 'image', url: 'https://a.test/first.png', name: 'First' },
+    ],
+    files: [{ path: 'a.ts', status: 'modified', additions: 1, deletions: 0, patch: '@@ -1 +1,2 @@\n+b', cut: false }],
+    moreFiles: false,
+  });
+
+  // A repository that the user does not read, and a pull request that the relay does not know, look the same.
+  for (const query of ['repo=acme/secret&number=7', 'repo=acme/web&number=8']) {
+    const hidden = await read(query);
+    assert.equal(hidden.status, 404);
+    assert.equal(((await hidden.json()) as { code: string }).code, 'no-pull');
+  }
+  for (const query of ['', 'repo=acme&number=7', 'repo=acme/web&number=0', 'repo=acme/web&number=x'])
+    assert.equal((await read(query)).status, 400, query);
+  assert.equal((await read('repo=acme/web&number=7', 'no-session')).status, 401);
+  gitHub.filesRefusal = new GitHubError('GitHub answered 500', 500);
+  assert.equal((await read('repo=acme/web&number=7')).status, 502);
 });

@@ -46,7 +46,13 @@ export default function MergeSheet() {
     [show],
   );
   const installations = useInstallations();
-  const { owner, repo, number } = useLocalSearchParams<{ owner: string; repo: string; number: string }>();
+  // `sha` is the head that the person read. A newer head in the list must not replace it.
+  const { owner, repo, number, sha } = useLocalSearchParams<{
+    owner: string;
+    repo: string;
+    number: string;
+    sha?: string;
+  }>();
   const [method, setMethod] = useState<MergeMethod>('squash');
   const [deleteBranch, setDeleteBranch] = useState(true);
   const [phase, setPhase] = useState<Phase>({ step: 'ready' });
@@ -62,14 +68,15 @@ export default function MergeSheet() {
   const locked = phase.step === 'merging';
 
   const merge = async () => {
-    if (!connection || !report?.headSha || noWrite) return;
+    const head = sha ?? report?.headSha;
+    if (!connection || !report || !head || noWrite) return;
     setPhase({ step: 'merging' });
     const answer = await mergePull(connection, relayFetch, {
       repo: report.repo,
       number: report.number,
       method,
       deleteBranch,
-      sha: report.headSha,
+      sha: head,
     });
     if (answer.status === 'expired') return void relay.recheck(connection);
     setPhase({ step: 'done', result: answer });

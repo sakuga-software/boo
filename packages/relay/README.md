@@ -26,6 +26,7 @@ are the ones of the webhook. The access filter below decides who gets these fiel
 | `PUT /settings`      | `boo`, app   | Replaces the watch config of the user (the last write wins), and reads its list of pull requests again.             |
 | `POST /devices`      | app          | Records the Expo push token of the phone of the session: `{ "token": "ExponentPushToken[…]" }`.                     |
 | `DELETE /devices`    | app          | Deletes the push token of the session: the phone gets no more push notifications.                                   |
+| `GET /pull`          | app          | What to read before a merge. See [Read from the phone](#read-from-the-phone).                                       |
 | `POST /merge`        | app          | Merges a pull request with the token of the user. See [Merge from the phone](#merge-from-the-phone).                |
 | `GET /healthz`       | the host     | `{ "ok": true, "streams": <count> }`.                                                                               |
 
@@ -167,6 +168,25 @@ The key `quiet` of the settings holds the pushes of a user:
   their agent, their count of reviews and their first time on the relay, the count of the day before
   (`previousMerged`), the reviews and the red checks of the day, and the start of the history
   (`historySince`).
+
+## Read from the phone
+
+`GET /pull?repo=owner/name&number=N` gives what a person reads before a merge:
+`{ "repo", "number", "head", "body", "media", "files", "moreFiles" }`.
+
+- `body` and `media` come from the last read of the relay. `media` holds the recordings and the pictures
+  that the comments and the description link, the newest comment first. The SVG badges are not in it.
+- `files` comes from GitHub at each request, with the user token of the session: the path, the status,
+  the counts of lines and the patch. The relay keeps no patch. It gives the first 300 files
+  (`moreFiles` says that there are more), 24,000 characters of each patch and 600,000 in all. `cut` says
+  that a patch is not complete. A binary file has `"patch": null`.
+- After a push, `body` and `media` can be older than `files` until the relay reads the pull request again. The
+  list of `GET /state` is then late too: its `headSha` is not `head`. The phone compares the two, says that a
+  commit came, and gives no merge button until they are the same.
+- `head` is the head commit of these files. The phone gives it to `POST /merge`: GitHub refuses the merge
+  if a push came after the read.
+- A repository that the user does not read, or a pull request that the relay does not follow, gets 404
+  with `"code": "no-pull"`. 502 if GitHub fails.
 
 ## Merge from the phone
 

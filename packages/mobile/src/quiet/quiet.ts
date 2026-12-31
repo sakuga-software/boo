@@ -63,6 +63,8 @@ export const DEFAULT_WORK_HOURS = (): WorkHours => ({
 
 export type RelayRead<T> = { status: 'ok'; value: T } | { status: 'expired' } | { status: 'failed'; message: string };
 
+const TOO_OLD = 'The relay is too old for this screen.';
+
 /** A GET of the relay with the session token, as `remote.ts` does it: no redirect, a time limit. */
 export async function relayGet<T>(
   connection: RelayConnection,
@@ -83,8 +85,14 @@ export async function relayGet<T>(
   }
   if (response.status === 401) return { status: 'expired' };
   const body: unknown = await response.json().catch(() => undefined);
-  if (!response.ok) return { status: 'failed', message: `The relay answered ${response.status}.` };
-  if (!valid(body)) return { status: 'failed', message: 'The relay is too old for this screen.' };
+  if (!response.ok) {
+    const { code, error } = (body ?? {}) as { code?: unknown; error?: unknown };
+    // A 404 with no code comes from a relay that does not have the route.
+    if (response.status === 404 && code === undefined) return { status: 'failed', message: TOO_OLD };
+    const known = code !== undefined && typeof error === 'string';
+    return { status: 'failed', message: known ? error : `The relay answered ${response.status}.` };
+  }
+  if (!valid(body)) return { status: 'failed', message: TOO_OLD };
   return { status: 'ok', value: body };
 }
 

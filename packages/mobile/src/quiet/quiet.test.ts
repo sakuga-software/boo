@@ -67,6 +67,13 @@ test('relayGet: a 401 is an expired session, a bad body or a refusal is a failur
   assert.deepEqual(await relayGet(connection, answer(401, {}), '/quiet', isQuietState), { status: 'expired' });
   assert.equal((await relayGet(connection, answer(404, {}), '/quiet', isQuietState)).status, 'failed');
   assert.equal((await relayGet(connection, answer(200, { held: 'x' }), '/quiet', isQuietState)).status, 'failed');
+  const message = async (status: number, body: unknown) => {
+    const read = await relayGet(connection, answer(status, body), '/pull', isQuietState);
+    return read.status === 'failed' && read.message;
+  };
+  assert.equal(await message(404, { error: 'No route for GET /pull' }), 'The relay is too old for this screen.');
+  assert.equal(await message(404, { error: 'No pull request', code: 'no-pull' }), 'No pull request');
+  assert.equal(await message(502, { error: 'GitHub answered 500' }), 'The relay answered 502.');
   const down = (async () => {
     throw new TypeError('offline');
   }) as typeof fetch;
