@@ -137,6 +137,28 @@ test('with less motion, the pieces are at their place at once', () => {
   while (stepWorld(world, 0.016, true));
 });
 
+test('a turn stays where the finger leaves it, also while the block changes its size', () => {
+  const world = createWorld(items(8), SCREEN);
+  syncWorld(world, items(30));
+  for (let frame = 0; frame < 10; frame++) {
+    turnWorld(world, 8, 1);
+    stepWorld(world, 0.016, false, true);
+  }
+  const { yaw, pitch } = world.camera;
+  rest(world);
+  assert.deepEqual([world.camera.yaw, world.camera.pitch], [yaw, pitch]);
+  assert.equal(world.camera.size, world.aim.size);
+});
+
+test('less motion in the middle of a fall puts the pieces at their place', () => {
+  const world = createWorld(items(5), SCREEN);
+  syncWorld(world, items(12));
+  for (let frame = 0; frame < 15; frame++) stepWorld(world, 0.016);
+  assert.ok(world.bodies.some(({ drop }) => drop > 0));
+  stepWorld(world, 0.016, true);
+  assert.ok(world.bodies.every(({ drop }) => drop === 0));
+});
+
 test('a turn keeps the pieces in order, and a finger finds the nearest piece', () => {
   const world = createWorld(items(20), SCREEN);
   turnWorld(world, 60, 1_000);

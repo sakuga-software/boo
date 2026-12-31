@@ -115,18 +115,22 @@ export function BlockView({
 
   useEffect(() => {
     const state = engine.current;
-    const read = AccessibilityInfo.addEventListener('reduceMotionChanged', (calm) => {
+    let mounted = true;
+    const setCalm = (calm: boolean) => {
+      if (!mounted || state.calm === calm) return;
       state.calm = calm;
-    });
-    void AccessibilityInfo.isReduceMotionEnabled().then((calm) => {
-      state.calm = calm;
-    });
+      // A piece that falls now goes to its place at once.
+      run();
+    };
+    const read = AccessibilityInfo.addEventListener('reduceMotionChanged', setCalm);
+    void AccessibilityInfo.isReduceMotionEnabled().then(setCalm, () => {});
     return () => {
+      mounted = false;
       read.remove();
       if (state.frame !== undefined) cancelAnimationFrame(state.frame);
       state.frame = undefined;
     };
-  }, []);
+  }, [run]);
 
   useEffect(() => {
     const state = engine.current;
@@ -153,13 +157,15 @@ export function BlockView({
     const wasDragged = engine.current.dragged;
     engine.current.dragged = false;
     onHold(false);
+    run();
     if (wasDragged) return;
     const key = pieceAt(scene.targets, [nativeEvent.locationX, nativeEvent.locationY]);
     if (key) onOpen(key);
   };
   const cancel = () => {
-    onHold(false);
     engine.current.dragged = false;
+    onHold(false);
+    run();
   };
 
   return (
