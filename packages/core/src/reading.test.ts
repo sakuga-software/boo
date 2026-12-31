@@ -98,3 +98,10 @@ test('the note of Kentō is the text under its score', () => {
   assert.equal(reviewNote(REVIEWED), 'Safe to merge. One minor note.');
   assert.equal(reviewNote('No review'), undefined);
 });
+
+test('a text of the maximum size of GitHub does not stop the screen', () => {
+  const start = performance.now();
+  for (const text of ['[', '![', '`', '<', '**', '_a ', '<!-- ', '| '])
+    blocksOf(text.repeat(Math.ceil(65_536 / text.length)));
+  assert.ok(performance.now() - start < 2_000);
+});

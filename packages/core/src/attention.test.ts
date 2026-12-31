@@ -83,3 +83,10 @@ test('a long reason stops at a word', () => {
   const [mark] = attentionOf({ reviews: [], comments: [], body: `**CRITICAL**: ${'word '.repeat(80)}` });
   assert.ok(mark!.text!.length <= 201 && mark!.text!.endsWith('word…'));
 });
+
+test('a text of the maximum size of GitHub does not stop the relay', () => {
+  const start = performance.now();
+  for (const text of ['word ', 'a', 'needs ', '**CRITICAL** ', '`', '<'])
+    marks(text.repeat(Math.ceil(65_536 / text.length)));
+  assert.ok(performance.now() - start < 1_000);
+});

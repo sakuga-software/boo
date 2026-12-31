@@ -15,14 +15,24 @@ const CRITICAL_CHANGE = /\bcritical change \(([^()\n]{1,120})\)/gi;
 // A description starts with "**CRITICAL** — why". The capitals and the bold tell it from the word in a sentence.
 const CRITICAL = /\*\*CRITICAL\*\*(?:[ \t]*[—–:-]+[ \t]*([^\n]+))?/g;
 // Cubic writes "**Requires human review**: why".
-const HUMAN =
-  /((?:[^\s.;:!?]+[ \t]+){1,40})?\b(?:requires?|needs?)[ \t]+(?:a[ \t]+)?(?:human|manual)[ \t]+review\b(?:\**[ \t]*:[ \t]*\**([^\n]+))?/gi;
-const HUMAN_AFTER =
-  /((?:[^\s.;:!?]+[ \t]+){1,40})?\b(?:human|manual)[ \t]+review[ \t]+(?:is[ \t]+)?(?:required|needed)\b/gi;
+const HUMAN = [
+  /\b(?:requires?|needs?)[ \t]+(?:a[ \t]+)?(?:human|manual)[ \t]+review\b(?:\**[ \t]*:[ \t]*\**([^\n]+))?/gi,
+  /\b(?:human|manual)[ \t]+review[ \t]+(?:is[ \t]+)?(?:required|needed)\b/gi,
+];
+// The mark is found first, then the text before it is read. A pattern that reads both is very slow on a long text.
+const MAX_CLAUSE = 300;
 // A mark that is missed costs more than a false one, so only a clear negation of the same clause counts:
 // "does not really need", "no longer needs", "no human review needed". "No issue, needs human review" is a mark.
-const CLAUSE = /,|\b(?:and|but|so|or|then)\b/i;
+const CLAUSE_END = /[.;:!?,\n]|\b(?:and|but|so|or|then)\b/i;
 const NOT = /(?:^|\s)(?:(?:not|never|\w+n['’]t)\s.*|(?:no|no longer|without)\s+)$/i;
+
+const isDenied = (text: string, at: number) =>
+  NOT.test(
+    text
+      .slice(Math.max(0, at - MAX_CLAUSE), at)
+      .split(CLAUSE_END)
+      .at(-1)!,
+  );
 
 function clean(text: string | undefined): string | null {
   const words = (text ?? '')
@@ -37,16 +47,14 @@ function clean(text: string | undefined): string | null {
 function marksIn(text: string, by: string | null): AttentionMark[] {
   // A mark in code is a quote, not a mark.
   const prose = text.replace(/```[\s\S]*?(?:```|$)/g, '').replace(/`[^`\n]*`/g, '');
-  const human = [...prose.matchAll(HUMAN), ...prose.matchAll(HUMAN_AFTER)].filter(
-    ([, before]) => !NOT.test((before ?? '').split(CLAUSE).at(-1)!),
-  );
+  const human = HUMAN.flatMap((mark) => [...prose.matchAll(mark)]).filter(({ index }) => !isDenied(prose, index));
   return [
     ...[...prose.matchAll(CRITICAL_CHANGE), ...prose.matchAll(CRITICAL)].map(([, why]): AttentionMark => ({
       kind: 'critical',
       text: clean(why),
       by,
     })),
-    ...human.map(([, , why]): AttentionMark => ({ kind: 'human review', text: clean(why), by })),
+    ...human.map(([, why]): AttentionMark => ({ kind: 'human review', text: clean(why), by })),
   ];
 }
 
