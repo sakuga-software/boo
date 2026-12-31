@@ -66,7 +66,7 @@ function VerdictCard({ verdict, note, palette }: { verdict: Verdict; note: strin
       {verdict.proofs.map((proof, index) => (
         <View key={`${index}:${proof.text}`} style={styles.proof}>
           <Icon name={proof.icon} size={16} color={palette.tones[proof.tone]} strokeWidth={2.6} />
-          <Label size={14} color={palette.text} lines={2} style={styles.grow}>
+          <Label size={14} color={palette.text} lines={5} style={styles.grow}>
             {proof.text}
           </Label>
         </View>

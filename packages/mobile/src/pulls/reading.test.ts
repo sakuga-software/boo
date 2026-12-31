@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { RelayConnection } from '@sakuga-software/boo-core/relay';
 import { report } from './report-fixture';
-import { diffLines, noPatch, readPull, sortedMedia, verdictOf } from './reading';
+import { attentionLines, diffLines, noPatch, readPull, sortedMedia, verdictOf } from './reading';
 
 const reading = (...paths: string[]) => ({ head: 'aaa111', files: paths.map((path) => ({ path })) });
 const scored = (score: number, onHead = true) =>
@@ -26,8 +26,22 @@ test('a merge looks safe only with a good score on the head commit and nothing t
   assert.equal(look({ reviewers: [...scored(5), ...scored(2)] }), read);
   assert.equal(look({}, ['db/migrations/0012_a.sql']), read);
   assert.equal(look({}, ['.github/workflows/ci.yml']), read);
+  assert.equal(look({ attention: [{ kind: 'critical', text: 'payments', by: 'kento-review[bot]' }] }), read);
   // The files are not read yet.
   assert.equal(verdictOf(report(), [], undefined).title, read);
+});
+
+test('the marks of the reviews come first in the reasons, and an older relay gives none', () => {
+  const attention = [
+    { kind: 'critical' as const, text: 'payments', by: 'kento-review[bot]' },
+    { kind: 'human review' as const, text: null, by: null },
+  ];
+  const { proofs } = verdictOf(report({ attention }), [], reading('a.ts'));
+  assert.deepEqual(
+    proofs.slice(0, 2).map(({ text }) => text),
+    ['Critical change: payments', 'Needs human review'],
+  );
+  assert.deepEqual(attentionLines({}), []);
 });
 
 test('a head that the list does not have yet is never safe', () => {

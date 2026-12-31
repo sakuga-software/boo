@@ -40,6 +40,7 @@ export function report(patch: Partial<PullRequestReport> = {}): PullRequestRepor
     readyForOwner: false,
     draftState: null,
     changes: { additions: 120, deletions: 8, files: 4 },
+    attention: [],
     ...patch,
   };
 }

@@ -10,11 +10,12 @@ import { JobCells } from '../../../../pulls/job-cells';
 import { jobsOf, jobsTone, jobsWords, type ReportJob } from '../../../../pulls/jobs';
 import { usePullsContext } from '../../../../pulls/pulls-context';
 import { failedChecks, headTime, reviewerGlyph, reviewerWords, shortName, stateGlyph } from '../../../../pulls/triage';
+import { attentionLines } from '../../../../pulls/reading';
 import { routeOf } from '../../../../pulls/view';
 import { useRelayContext } from '../../../../relay/relay-context';
 import { accountAvatar, agentAvatar } from '../../../../ui/avatars';
 import { Icon } from '../../../../ui/icon';
-import { AvatarBadge, BigButton, Card, divider, GroupTitle, Label, Pill, Pips, Well } from '../../../../ui/kit';
+import { AvatarBadge, BigButton, Card, divider, GroupTitle, Label, Notice, Pill, Pips, Well } from '../../../../ui/kit';
 import { tint, well, type Palette } from '../../../../ui/theme';
 import { formatTime, shortAgo } from '../../../../ui/time';
 import { useNow } from '../../../../ui/use-now';
@@ -336,6 +337,13 @@ export default function PullDetail() {
             </Label>
           </View>
         </View>
+        {attentionLines(report).map((line) => (
+          <Notice key={line} palette={palette} icon="flag">
+            <Label weight={600} size={14} color={palette.noticeText} lines={5}>
+              {line}
+            </Label>
+          </Notice>
+        ))}
         {report.error ? null : (
           <Card palette={palette}>
             <Pressable

@@ -90,7 +90,9 @@ it: the session can end during that check.
 of the relay (`src/pulls/reading.ts`):
 
 - **The verdict.** « Looks safe to merge » needs three things: GitHub and the merge policy allow the merge, the
-  lowest score on the last commit is 4/5 or more, and no file asks for a look (a migration, a CI workflow). In any
+  lowest score on the last commit is 4/5 or more, and nothing asks for a look: no migration or CI workflow in the
+  files, and no mark « critical » or « needs human review » in a review or in the description. The details and the
+  merge sheet show these marks too. In any
   other case, the screen says « Read it before you merge » or « Not ready to merge », with the reasons.
 - **The recordings and the pictures** open in the browser of the app. An attachment of GitHub opens in the browser
   of the phone, because a private one needs the GitHub session.
