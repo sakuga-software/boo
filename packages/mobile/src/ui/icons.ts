@@ -29,6 +29,8 @@ export const ICONS = {
   file: { d: 'M14 3H6v18h12V7zM14 3v4h4M9 12h6M12 9v6M9 17h6' },
   lock: { d: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3' },
   retry: { d: 'M20 12a8 8 0 1 1-2.3-5.7M20 4v4.5h-4.5' },
+  image: { d: 'M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 4' },
+  eye: { d: 'M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z', circles: [[12, 12, 2.5]] },
   play: { d: 'M8 5v14l11-7z' },
   gauge: { d: 'M4 16a8 8 0 0 1 16 0M12 16l4-5' },
   laptop: { d: 'M5 6h14v9H5zM3 18.5h18' },

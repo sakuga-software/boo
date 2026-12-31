@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { WatchEvent } from '@sakuga-software/boo-core/events';
 import { addDays, held, instantOf } from '@sakuga-software/boo-core/quiet';
+import { mediaOf, type PullReading } from '@sakuga-software/boo-core/reading';
 import { parseSettings, resolveRepos } from '@sakuga-software/boo-core/settings';
 import { Access, SessionExpired } from './access.js';
 import { changesAccess, changesOf } from './events.js';
@@ -251,6 +252,48 @@ export function createRelay(options: RelayOptions) {
   }
 
   /**
+   * What the person reads before a merge, `?repo=owner/name&number=N`: the description and the media of
+   * the last read of the relay, and the files that GitHub gives now with the token of the user.
+   */
+  async function onGetPull(request: IncomingMessage, session: Session, response: ServerResponse): Promise<void> {
+    const { store: state } = stateOf();
+    const query = new URL(request.url ?? '/', 'http://relay').searchParams;
+    const repo = query.get('repo') ?? '';
+    const number = Number(query.get('number'));
+    if (!REPO.test(repo)) throw new HttpError(400, 'repo must be "owner/name"');
+    if (!Number.isInteger(number) || number < 1)
+      throw new HttpError(400, 'number must be the number of a pull request');
+    // A client tells this 404 from the one of a relay with no such route by its code.
+    const unknown = new HttpError(404, `No pull request ${repo}#${number} for this session`, 'no-pull');
+    if (!(await access.repos(session)).has(repo.toLowerCase())) throw unknown;
+    const snapshot = state.pull({ repo, number })?.snapshot;
+    if (!snapshot) throw unknown;
+    const { head, files, more } = await access
+      .withToken(session, async (token) => {
+        // The head comes first: if a push comes between the two reads, GitHub refuses a merge of this head.
+        const { sha } = await gitHub.pullHead(token, repo, number);
+        return { head: sha, ...(await gitHub.pullFiles(token, repo, number)) };
+      })
+      .catch((error: unknown) => {
+        if (!(error instanceof GitHubError)) throw error;
+        throw error.status === 404 ? unknown : new HttpError(502, `GitHub answered ${error.status}`);
+      });
+    const body = snapshot.body ?? '';
+    const reading: PullReading = {
+      repo,
+      number,
+      head,
+      body,
+      // The newest comment first: its recording shows the last version of the change.
+      media: mediaOf([...snapshot.comments.map((comment) => comment.body).reverse(), body]),
+      files,
+      moreFiles: more,
+    };
+    response.setHeader('cache-control', 'no-store');
+    json(response, 200, reading);
+  }
+
+  /**
    * BOO-35: the work of one day, `?date=YYYY-MM-DD&tz=<IANA zone>`: the pull requests merged that day
    * in the repositories that the user reads now, the count of the day before, the reviews and the
    * checks that turned red, and the first time of the history.
@@ -493,6 +536,8 @@ export function createRelay(options: RelayOptions) {
         return onEvents(request, response, authenticate(request));
       case 'GET /state':
         return onGetState(authenticate(request), response);
+      case 'GET /pull':
+        return onGetPull(request, authenticate(request), response);
       case 'GET /state/day':
         return onGetDay(request, authenticate(request), response);
       case 'GET /quiet':

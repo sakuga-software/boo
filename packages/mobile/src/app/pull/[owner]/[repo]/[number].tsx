@@ -336,6 +336,28 @@ export default function PullDetail() {
             </Label>
           </View>
         </View>
+        {report.error ? null : (
+          <Card palette={palette}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Read the change"
+              accessibilityHint="Shows the recordings, the description and the files"
+              onPress={() => router.push({ pathname: '/read/[owner]/[repo]/[number]', params: routeOf(report) })}
+              style={({ pressed }) => [styles.jobs, pressed && styles.pressed]}
+            >
+              <Well palette={palette} icon="eye" color={palette.accent} size={36} iconSize={20} />
+              <View style={styles.grow}>
+                <Label weight={600} size={15} color={palette.text}>
+                  Read the change
+                </Label>
+                <Label size={13} color={palette.muted}>
+                  Recordings, description and files
+                </Label>
+              </View>
+              <Icon name="chevronRight" size={14} color={palette.muted} />
+            </Pressable>
+          </Card>
+        )}
         {blockers.length > 0 ? (
           <Section
             palette={palette}

@@ -84,6 +84,21 @@ nothing more (`signOutOnce` in `src/relay/sign-out.ts`, `relayChanger` in `src/r
 The change of relay signs out of the session of the state after the check of the new relay, not before
 it: the session can end during that check.
 
+## Read a pull request
+
+**Read the change**, in the details of a pull request, shows what a person reads before a merge, from `GET /pull`
+of the relay (`src/pulls/reading.ts`):
+
+- **The verdict.** « Looks safe to merge » needs three things: GitHub and the merge policy allow the merge, the
+  lowest score on the last commit is 4/5 or more, and no file asks for a look (a migration, a CI workflow). In any
+  other case, the screen says « Read it before you merge » or « Not ready to merge », with the reasons.
+- **The recordings and the pictures** open in the browser of the app. An attachment of GitHub opens in the browser
+  of the phone, because a private one needs the GitHub session.
+- **The description**, without the sections of the review bots, and **the files** with their diff.
+
+**Merge** on this screen sends the commit that the person read: if a push came after, GitHub refuses the merge. A
+relay older than `GET /pull` gives a message and the link to GitHub.
+
 ## Put the dev client on a phone
 
 A development build is the app with `expo-dev-client` in it. It loads the JavaScript from the Metro

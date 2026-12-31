@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { GitHubError, gitHubApi } from './github.js';
+import { GitHubError, gitHubApi, MAX_FILES, MAX_PATCH_CHARS } from './github.js';
 
 interface Call {
   url: string;
@@ -133,4 +133,41 @@ test('a refused merge keeps the message of GitHub', async () => {
     gitHub.merge('ghu_ok', 'acme/web', 7, { method: 'merge', sha: 'abc' }),
     (error) => error instanceof GitHubError && error.status === 405 && error.detail === 'Pull Request is not mergeable',
   );
+});
+
+test('the files come page by page, a long patch stops at a line, and a binary file has none', async () => {
+  const long = `@@ -1 +1 @@\n${'+line\n'.repeat(MAX_PATCH_CHARS / 6)}+end`;
+  const file = (filename: string, patch?: string) => ({ filename, status: 'added', additions: 1, deletions: 0, patch });
+  const { calls, fetchFn } = fakeFetch(({ url }) => ({
+    body: url.endsWith('&page=1')
+      ? [file('long.ts', long), file('logo.png'), ...Array.from({ length: 98 }, (_, i) => file(`${i}.ts`, '+a'))]
+      : [file('last.ts', '+z')],
+  }));
+  const { files, more } = await gitHubApi(app, fetchFn).pullFiles('ghu_ok', 'acme/web', 7);
+  assert.equal(calls[0]!.url, 'https://api.github.com/repos/acme/web/pulls/7/files?per_page=100&page=1');
+  assert.equal(calls[0]!.headers.authorization, 'Bearer ghu_ok');
+  assert.equal(files.length, 101);
+  assert.equal(more, false);
+  assert.equal(files[0]!.cut, true);
+  assert.ok(files[0]!.patch!.length <= MAX_PATCH_CHARS && files[0]!.patch!.endsWith('+line'));
+  assert.deepEqual([files[1]!.patch, files[1]!.cut], [null, false]);
+  assert.deepEqual([files[100]!.patch, files[100]!.cut], ['+z', false]);
+});
+
+test('the files stop at the limit, and the patches at their total size', async () => {
+  const patch = '+a\n'.repeat(7_000);
+  const { calls, fetchFn } = fakeFetch(() => ({
+    body: Array.from({ length: 100 }, () => ({
+      filename: 'a.ts',
+      status: 'modified',
+      additions: 1,
+      deletions: 0,
+      patch,
+    })),
+  }));
+  const { files, more } = await gitHubApi(app, fetchFn).pullFiles('ghu_ok', 'acme/web', 7);
+  assert.equal(calls.length, MAX_FILES / 100);
+  assert.equal(files.length, MAX_FILES);
+  assert.equal(more, true);
+  assert.deepEqual([files[299]!.patch, files[299]!.cut], [null, true]);
 });

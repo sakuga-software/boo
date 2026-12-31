@@ -1,3 +1,5 @@
+import type { ReadFile } from '@sakuga-software/boo-core/reading';
+
 /** The user access tokens of the App that GitHub gives at the end of the device flow. */
 export interface Tokens {
   accessToken: string;
@@ -41,6 +43,8 @@ export interface GitHubApi {
   repositories(accessToken: string): Promise<string[]>;
   /** The head of a pull request, read with the token of the user. */
   pullHead(accessToken: string, repo: string, number: number): Promise<PullHead>;
+  /** The changed files of a pull request with their patches: the first `MAX_FILES`. */
+  pullFiles(accessToken: string, repo: string, number: number): Promise<{ files: ReadFile[]; more: boolean }>;
   /**
    * Merges a pull request with the token of the user: GitHub records the user as the author of the
    * merge. GitHub refuses the merge if the head is not `sha`. Gives the commit of the merge.
@@ -52,6 +56,19 @@ export interface GitHubApi {
     merge: { method: MergeMethod; sha: string },
   ): Promise<string>;
   deleteBranch(accessToken: string, repo: string, branch: string): Promise<void>;
+}
+
+// A phone reads the patches: a larger one is for GitHub in a browser.
+export const MAX_FILES = 300;
+export const MAX_PATCH_CHARS = 24_000;
+export const MAX_PATCHES_CHARS = 600_000;
+
+/** The patch up to its last full line in `limit` characters. */
+function cutPatch(patch: string | undefined, limit: number): Pick<ReadFile, 'patch' | 'cut'> {
+  if (patch === undefined) return { patch: null, cut: false };
+  if (patch.length <= limit) return { patch, cut: false };
+  const end = patch.lastIndexOf('\n', limit);
+  return { patch: end > 0 ? patch.slice(0, end) : null, cut: true };
 }
 
 export class GitHubError extends Error {
@@ -187,6 +204,30 @@ export function gitHubApi(
         head: { ref: string; sha: string; repo: { full_name: string } | null };
       }>(`${apiUrl}/repos/${repoPath(repo)}/pulls/${number}`, asUser(accessToken));
       return { ref: pull.head.ref, sha: pull.head.sha, repo: pull.head.repo?.full_name ?? null, state: pull.state };
+    },
+
+    async pullFiles(accessToken, repo, number) {
+      const files: ReadFile[] = [];
+      let left = MAX_PATCHES_CHARS;
+      for (let page = 1; ; page++) {
+        const items = await request<
+          { filename: string; status: string; additions: number; deletions: number; patch?: string }[]
+        >(`${apiUrl}/repos/${repoPath(repo)}/pulls/${number}/files?per_page=100&page=${page}`, asUser(accessToken));
+        for (const item of items) {
+          const { patch, cut } = cutPatch(item.patch, Math.min(MAX_PATCH_CHARS, left));
+          left -= patch?.length ?? 0;
+          files.push({
+            path: item.filename,
+            status: item.status,
+            additions: item.additions,
+            deletions: item.deletions,
+            patch,
+            cut,
+          });
+        }
+        if (items.length < 100) return { files, more: false };
+        if (files.length >= MAX_FILES) return { files, more: true };
+      }
     },
 
     async merge(accessToken, repo, number, { method, sha }) {
