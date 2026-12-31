@@ -4,6 +4,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { useState, type ReactNode } from 'react';
 import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { scoreTone } from '../../../../pulls/detail';
 import { usePullsContext } from '../../../../pulls/pulls-context';
 import {
   diffLines,
@@ -46,6 +47,7 @@ function More({ palette, label, onPress }: { palette: Palette; label: string; on
 function VerdictCard({ verdict, note, palette }: { verdict: Verdict; note: string | undefined; palette: Palette }) {
   const color = palette.tones[verdict.tone];
   const { score } = verdict;
+  const scoreColor = score ? palette.tones[scoreTone(score)] : color;
   return (
     <Card palette={palette} style={styles.verdict}>
       <View style={styles.verdictHead}>
@@ -54,10 +56,10 @@ function VerdictCard({ verdict, note, palette }: { verdict: Verdict; note: strin
         </Label>
         {score ? (
           <View accessible accessibilityLabel={`Score ${score.score} out of ${score.total}`} style={styles.score}>
-            <Label weight={700} size={20} color={color}>
+            <Label weight={700} size={20} color={scoreColor}>
               {`${score.score}/${score.total}`}
             </Label>
-            <Pips palette={palette} score={score.score} total={score.total} color={color} />
+            <Pips palette={palette} score={score.score} total={score.total} color={scoreColor} />
           </View>
         ) : null}
       </View>

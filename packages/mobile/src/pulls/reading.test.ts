@@ -48,6 +48,8 @@ test('a pull request that cannot merge says why, and a failing check is said onc
     reading('a.ts'),
   );
   assert.equal(verdict.title, 'Not ready to merge');
+  assert.equal(verdict.tone, 'red');
+  assert.equal(verdictOf(report({ state: 'reviewing' }), [], reading('a.ts')).tone, 'yellow');
   assert.equal(verdict.proofs.filter(({ text }) => /fail/.test(text)).length, 1);
   assert.ok(verdict.proofs.some(({ text }) => text === 'GitHub requires a review'));
   assert.equal(verdictOf(report({ state: 'merged' }), [], undefined).title, 'Already merged');

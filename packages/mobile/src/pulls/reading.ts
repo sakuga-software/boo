@@ -112,8 +112,11 @@ export function verdictOf(
   if (newer) proofs.unshift({ icon: 'warn', tone: 'yellow', text: 'A new commit came: its checks are not read yet' });
 
   const found = { proofs, ...(lowest && { score: lowest }) };
-  if (report.state !== 'ready to merge' || blockers.length > 0)
-    return { title: 'Not ready to merge', tone: 'red', ...found };
+  if (report.state !== 'ready to merge' || blockers.length > 0) {
+    // Red is for a thing that is wrong. A pull request that waits for its checks or its reviewers is yellow.
+    const wrong = proofs.some(({ tone }) => tone === 'red');
+    return { title: 'Not ready to merge', tone: wrong ? 'red' : 'yellow', ...found };
+  }
   if (!reading || newer || !good || risky) return { title: 'Read it before you merge', tone: 'yellow', ...found };
   return { title: 'Looks safe to merge', tone: 'green', ...found };
 }
