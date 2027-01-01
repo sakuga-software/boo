@@ -1,13 +1,18 @@
+import { isDevice } from 'expo-device';
+import { GLView, type ExpoWebGLRenderingContext } from 'expo-gl';
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Pressable, StyleSheet, View, type GestureResponderEvent } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
+import { AccessibilityInfo, Image, Pressable, StyleSheet, View, type GestureResponderEvent } from 'react-native';
 import { Icon } from '../ui/icon';
 import { Label } from '../ui/kit';
-import type { Palette } from '../ui/theme';
-import { pieceAt, sceneOf, type Point, type Scene, type Shape } from './scene';
+import { PALETTES, type Palette } from '../ui/theme';
+import { createRenderer, type Renderer } from './gl';
+import { pieceAt, targetsOf, type Point } from './pick';
+import { atlasOf, loadAtlas, skyOf } from './skin-files';
+import { createStage, type Colors } from './stage';
 import {
   arrangeWorld,
   createWorld,
+  dressWorld,
   faceWorld,
   resizeWorld,
   stepWorld,
@@ -20,13 +25,13 @@ import {
   type World,
 } from './world';
 import { restoreWorld, type SavedBlock } from './memory';
-import type { Skin } from './skins';
+import type { Color, Skin } from './skins';
 
 /**
  * The colors of the pieces. Blue is a pull request that moves with no help, grey a draft. The red is dark and
  * the green is light: with the same light, a color-blind person sees no difference.
  */
-export const PIECE_COLORS: Record<'light' | 'dark', Record<Kind | 'gap' | 'glyph', string>> = {
+export const PIECE_COLORS: Record<'light' | 'dark', Record<Kind | 'gap', string>> = {
   dark: {
     needs: '#F2483F',
     ready: '#8BE58F',
@@ -34,7 +39,6 @@ export const PIECE_COLORS: Record<'light' | 'dark', Record<Kind | 'gap' | 'glyph
     draft: '#6F6B78',
     merged: '#5E3FA8',
     gap: '#0A080E',
-    glyph: '#120F18',
   },
   light: {
     needs: '#E2382F',
@@ -43,35 +47,29 @@ export const PIECE_COLORS: Record<'light' | 'dark', Record<Kind | 'gap' | 'glyph
     draft: '#CDC9D6',
     merged: '#6A47BD',
     gap: '#7D7194',
-    glyph: '#1C1726',
   },
 };
 
-/** A color with more light (`light` over 1) or less. */
-function lit(hex: string, light: number): string {
+const PARTS = (hex: string): Color => {
   const value = Number.parseInt(hex.slice(1), 16);
-  const part = (color: number) => Math.round(light <= 1 ? color * light : color + (255 - color) * (light - 1));
-  return `rgb(${part(value >> 16)},${part((value >> 8) & 255)},${part(value & 255)})`;
+  return [(value >> 16) / 255, ((value >> 8) & 255) / 255, (value & 255) / 255];
+};
+const COLORS: Record<'light' | 'dark', Colors> = { light: colorsOf('light'), dark: colorsOf('dark') };
+
+function colorsOf(scheme: 'light' | 'dark'): Colors {
+  const { needs, ready, progress, draft, merged, gap } = PIECE_COLORS[scheme];
+  return {
+    needs: PARTS(needs),
+    ready: PARTS(ready),
+    progress: PARTS(progress),
+    draft: PARTS(draft),
+    merged: PARTS(merged),
+    line: PARTS(gap),
+  };
 }
 
-function ShapePath({ shape, scheme }: { shape: Shape; scheme: Palette['scheme'] }) {
-  const { paint, d, line, opacity } = shape;
-  const colors = PIECE_COLORS[scheme];
-  if (paint.type === 'glyph')
-    return (
-      <Path
-        d={d}
-        stroke={paint.kind === 'needs' ? '#FFFFFF' : colors.glyph}
-        strokeWidth={line}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        fill="none"
-        opacity={opacity}
-      />
-    );
-  const color = paint.type === 'gap' ? colors.gap : lit(colors[paint.kind], paint.light);
-  return <Path d={d} fill={color} stroke={color} strokeWidth={line} strokeLinejoin="round" opacity={opacity} />;
-}
+/** The simulator draws with no graphics chip: smooth edges make it 4 times slower. */
+const SAMPLES = isDevice ? 4 : 0;
 
 // A move under this distance is a tap.
 const TAP = 7;
@@ -85,8 +83,10 @@ interface Engine {
   finger: Point;
   arrangement: number;
   skin: Skin;
-  /** The count of slow frames. After a few, a block that moves has no windows: they come back when it stops. */
-  slow: number;
+  /** The skin whose picture is in the graphics chip. */
+  painted: Skin;
+  scheme: Palette['scheme'];
+  chip?: { gl: ExpoWebGLRenderingContext; renderer: Renderer; stage: ReturnType<typeof createStage> };
   /** The block has the list of now, not the one that the person left. */
   synced: boolean;
   timer?: ReturnType<typeof setTimeout>;
@@ -95,12 +95,8 @@ interface Engine {
 
 /** The person sees the block as they left it, before the changes come. */
 const REPLAY_MS = 700;
-const SLOW_MS = 40;
-const SLOW_FRAMES = 4;
 /** A turned block goes back to the face where the most pieces wait for the person. */
 const FACE_MS = 5_000;
-
-const EMPTY: Scene = { shapes: [], targets: [] };
 
 /**
  * The block: one piece for each pull request. The finger turns it, and a tap opens the pull request. It
@@ -139,7 +135,8 @@ export function BlockView({
   /** The block does not move any more. */
   onRest: (world: World) => void;
 }) {
-  const [scene, setScene] = useState(EMPTY);
+  const [painted, setPainted] = useState<Skin>('plain');
+  const [hasChip, setHasChip] = useState(false);
   const [behind, setBehind] = useState(0);
   const engine = useRef<Engine>({
     last: 0,
@@ -148,7 +145,8 @@ export function BlockView({
     finger: [0, 0],
     arrangement: 0,
     skin,
-    slow: 0,
+    painted: 'plain',
+    scheme: palette.scheme,
     synced: false,
   });
   useEffect(() => {
@@ -162,12 +160,22 @@ export function BlockView({
       const { world } = state;
       state.frame = undefined;
       if (!world) return;
-      if (now - state.last > SLOW_MS && state.slow < SLOW_FRAMES) state.slow++;
       const dt = Math.min(0.032, Math.max(0.001, (now - state.last) / 1000));
       state.last = now;
       const moves = stepWorld(world, dt, state.calm, state.dragged);
       const isMoving = moves || state.dragged;
-      setScene(sceneOf(world, state.skin, !isMoving || state.slow < SLOW_FRAMES));
+      const { chip, painted: look } = state;
+      if (chip) {
+        const { drawingBufferWidth: wide, drawingBufferHeight: high } = chip.gl;
+        const atlas = look === 'plain' ? undefined : atlasOf(look);
+        chip.stage.draw(world, look, atlas, COLORS[look === 'plain' ? state.scheme : 'dark'], {
+          width: wide,
+          height: high,
+        });
+        // `getError` waits for the chip. Without it, a slow chip gets frames faster than it draws them, and the screen is late.
+        chip.gl.getError();
+        chip.gl.endFrameEXP();
+      }
       setBehind(waitingBehind(world).length);
       if (isMoving) state.frame = requestAnimationFrame(step);
       else if (state.synced) state.onRest?.(world);
@@ -203,6 +211,7 @@ export function BlockView({
       if (saved) state.world = restoreWorld(saved, screen);
       else if (items) state.world = createWorld(items, screen);
       else return;
+      if (state.painted !== 'plain') dressWorld(state.world, true);
       state.synced = !saved;
       wait = saved ? REPLAY_MS : 0;
     }
@@ -223,10 +232,34 @@ export function BlockView({
   }, [items, width, height, arrangement, saved, partial, run]);
 
   useEffect(() => {
-    if (engine.current.skin === skin) return;
-    engine.current.skin = skin;
+    const state = engine.current;
+    state.scheme = palette.scheme;
     run();
-  }, [skin, run]);
+  }, [palette.scheme, run]);
+
+  // The block keeps its look until the picture of the next skin is ready.
+  useEffect(() => {
+    const state = engine.current;
+    state.skin = skin;
+    if (!hasChip) return;
+    const show = (source?: Awaited<ReturnType<typeof loadAtlas>>) => {
+      if (state.skin !== skin || !state.chip) return;
+      state.chip.renderer.setAtlas(source);
+      state.painted = skin;
+      if (state.world) dressWorld(state.world, skin !== 'plain');
+      setPainted(skin);
+      run();
+    };
+    if (skin === 'plain') show();
+    else void loadAtlas(skin).then(show, () => {});
+  }, [skin, hasChip, run]);
+
+  const openChip = (gl: ExpoWebGLRenderingContext) => {
+    const renderer = createRenderer(gl);
+    engine.current.chip = { gl, renderer, stage: createStage(renderer) };
+    setHasChip(true);
+    run();
+  };
 
   const start = ({ nativeEvent }: GestureResponderEvent) => {
     engine.current.finger = [nativeEvent.pageX, nativeEvent.pageY];
@@ -258,7 +291,8 @@ export function BlockView({
     run();
     faceLater();
     if (wasDragged) return;
-    const key = pieceAt(scene.targets, [nativeEvent.locationX, nativeEvent.locationY]);
+    const { world } = engine.current;
+    const key = world && pieceAt(targetsOf(world), [nativeEvent.locationX, nativeEvent.locationY]);
     if (key) onOpen(key);
   };
   const cancel = () => {
@@ -277,6 +311,7 @@ export function BlockView({
     faceLater();
   };
 
+  const on = painted === 'plain' ? palette : PALETTES.dark;
   return (
     <View style={{ width, height }}>
       <View
@@ -292,24 +327,24 @@ export function BlockView({
         onResponderRelease={end}
         onResponderTerminate={cancel}
       >
-        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-          <Svg width={width} height={height}>
-            {scene.shapes.map((shape, index) => (
-              // The order changes at each turn. With the index as the key, a frame makes and destroys no native view.
-              <ShapePath key={index} shape={shape} scheme={palette.scheme} />
-            ))}
-          </Svg>
-        </View>
+        {painted === 'plain' ? null : (
+          <Image
+            source={skyOf(painted)}
+            resizeMode="cover"
+            style={[StyleSheet.absoluteFill, { width, height }, palette.scheme === 'light' && styles.card]}
+          />
+        )}
+        <GLView pointerEvents="none" style={StyleSheet.absoluteFill} msaaSamples={SAMPLES} onContextCreate={openChip} />
       </View>
       {behind > 0 ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Turn the block: ${behind} more behind`}
           onPress={showBehind}
-          style={({ pressed }) => [styles.behind, pressed && styles.pressed]}
+          style={({ pressed }) => [styles.behind, painted !== 'plain' && styles.chip, pressed && styles.pressed]}
         >
-          <Icon name="turn" size={16} color={palette.accent} strokeWidth={2.2} />
-          <Label weight={600} size={13} color={palette.accentText}>
+          <Icon name="turn" size={16} color={on.accent} strokeWidth={2.2} />
+          <Label weight={600} size={13} color={on.accentText}>
             {`${behind} behind`}
           </Label>
         </Pressable>
@@ -319,6 +354,8 @@ export function BlockView({
 }
 
 const styles = StyleSheet.create({
+  card: { borderRadius: 24 },
+  chip: { top: 8, height: 36, borderRadius: 18, paddingHorizontal: 12, backgroundColor: 'rgba(15,13,20,0.62)' },
   behind: {
     position: 'absolute',
     right: 12,

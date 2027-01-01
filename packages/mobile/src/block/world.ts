@@ -110,6 +110,8 @@ export interface World {
   screen: { width: number; height: number };
   plan: Plan;
   bodies: Body[];
+  /** The building is on an island, with trees and roofs over it: it needs more room on the screen. */
+  isDressed: boolean;
   /** How many times the person arranged the block: each time gives other places. */
   arrangement: number;
   camera: Camera;
@@ -128,14 +130,31 @@ const weightOf = ({ kind }: Item) => ({ needs: 5, ready: 1, progress: 0, draft: 
 const staying = (world: World) => world.bodies.filter((body) => !body.leaves);
 const groundFor = (items: readonly Item[]) => groundOf(items.map(({ lines }) => cubesOf(lines)));
 
-function cameraOf({ plan, screen, bodies }: Pick<World, 'plan' | 'screen' | 'bodies'>): Camera {
+/** The room over the building and under it, in cells. */
+const ROOM = { over: 1, under: 1.3, beside: 0.5 };
+
+function cameraOf({
+  plan,
+  screen,
+  bodies,
+  isDressed,
+}: Pick<World, 'plan' | 'screen' | 'bodies' | 'isDressed'>): Camera {
   const extent = extentOf(
     bodies.filter((body) => !body.leaves),
     plan.n,
   );
-  const size = cellSize(extent, screen);
+  const { over, under, beside } = isDressed ? ROOM : { over: 0, under: 0, beside: 0 };
+  const around = {
+    x: [extent.x[0] - beside, extent.x[1] + beside],
+    z: [extent.z[0] - beside, extent.z[1] + beside],
+    height: extent.height + over + under,
+  } as const;
+  const size = cellSize(around, screen);
   // The base stays on the same line of the screen: the block grows up.
-  const y = screen.height * 0.93 - (size * screenSize(extent).height) / 2;
+  const foot =
+    screen.height * 0.93 -
+    size * (under * Math.cos(PITCH) + (screenSize(around).width - screenSize(extent).width) * 0.2);
+  const y = foot - (size * screenSize(extent).height) / 2;
   const middle: Cell = [(extent.x[0] + extent.x[1]) / 2, extent.height / 2, (extent.z[0] + extent.z[1]) / 2];
   return { yaw: YAW, pitch: PITCH, size, y, middle };
 }
@@ -195,9 +214,9 @@ export const worldOf = (pieces: readonly (Item & Place)[], plan: Plan, arrangeme
   );
 
 function start(bodies: Body[], plan: Plan, arrangement: number, screen: World['screen']): World {
-  const camera = cameraOf({ plan, bodies, screen });
+  const camera = cameraOf({ plan, bodies, screen, isDressed: false });
   camera.yaw = YAW + bestFace(bodies, plan) * QUARTER;
-  return { screen, plan, bodies, arrangement, camera, aim: { ...camera }, dip: 0, dipSpeed: 0 };
+  return { screen, plan, bodies, isDressed: false, arrangement, camera, aim: { ...camera }, dip: 0, dipSpeed: 0 };
 }
 
 /** The same block on a screen of another size, such as after a turn of the phone. */
@@ -205,6 +224,13 @@ export function resizeWorld(world: World, screen: World['screen']): void {
   world.screen = screen;
   aimAtBlock(world);
   Object.assign(world.camera, { size: world.aim.size, y: world.aim.y, middle: world.aim.middle });
+}
+
+/** A skin needs more room around the building than the plain cubes. */
+export function dressWorld(world: World, isDressed: boolean): void {
+  if (world.isDressed === isDressed) return;
+  world.isDressed = isDressed;
+  aimAtBlock(world);
 }
 
 // A face is a point of view on two sides and the top. There are four, one for each quarter of a turn.
