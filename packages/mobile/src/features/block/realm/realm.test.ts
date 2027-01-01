@@ -5,16 +5,29 @@ import { Plan } from '../world/city';
 import { FAMILIES, keyOf, type Cell } from '../world/shape';
 import { arrangeWorld, createWorld, OUT, type Item, type World } from '../world/world';
 import { GROUND, islandOf } from './engine/island';
+import { cyberpunk } from './cyberpunk';
+import { atlas as cyberpunkAtlas } from './cyberpunk/look';
+import { haunted } from './haunted';
+import { atlas as hauntedAtlas } from './haunted/look';
 import { japan } from './japan';
-import { atlas } from './japan/look';
+import { atlas as japanAtlas } from './japan/look';
+import { medieval } from './medieval';
+import { atlas as medievalAtlas } from './medieval/look';
 import { MODE } from './engine/mode';
 import { createPace } from './engine/pace';
 import { LAYER } from './engine/pen';
-import type { Surroundings } from './engine/realm';
+import type { Realm, Surroundings } from './engine/realm';
 import { createShapes, GROUND_ID } from './engine/shapes';
 import { PASSES, SCALE, STRIDE, type Batch, type Mesh } from './engine/vertex';
 import { hides, sightOf } from './engine/walls';
 import { hourOf, moodAt, seasonOf, SEASONS } from './engine/weather';
+
+const WORLDS = [
+  { name: 'japan', realm: japan, atlas: japanAtlas },
+  { name: 'haunted', realm: haunted, atlas: hauntedAtlas },
+  { name: 'medieval', realm: medieval, atlas: medievalAtlas },
+  { name: 'cyberpunk', realm: cyberpunk, atlas: cyberpunkAtlas },
+] as const;
 
 const LINES = [32, 140, 2_700, 18, 410, 900, 75, 260, 55, 1_300, 180, 12, 6_600, 90, 520, 1_100, 300];
 const KINDS = ['progress', 'progress', 'needs', 'merged', 'ready', 'progress', 'draft'] as const;
@@ -47,11 +60,11 @@ const aroundOf = (world: World): Surroundings => {
   };
 };
 /** The pieces, then the garden. */
-const meshesOf = (world: World, season: (typeof SEASONS)[number] = 'spring') => {
+const meshesOf = (realm: Realm, world: World, season: (typeof SEASONS)[number] = 'spring') => {
   const around = aroundOf(world);
   return [
-    ...world.bodies.map((body) => japan.pieceMesh(body, around, world.plan, season)),
-    japan.groundMesh(world.plan, season),
+    ...world.bodies.map((body) => realm.pieceMesh(body, around, world.plan, season)),
+    realm.groundMesh(world.plan, season),
   ];
 };
 
@@ -95,17 +108,18 @@ function assertGood(mesh: Mesh, label: string): void {
   }
 }
 
-test('each piece and each garden has a good shape, in each season', () => {
-  const world = createWorld(items(50), { width: 390, height: 420 });
-  for (const season of SEASONS) {
-    const meshes = meshesOf(world, season);
-    assert.equal(meshes.length, world.bodies.length + 1);
-    meshes.forEach((mesh, index) => assertGood(mesh, `${season} ${world.bodies[index]?.key ?? 'garden'}`));
-  }
-});
+for (const { name, realm } of WORLDS)
+  test(`${name}: each piece and each garden has a good shape, in each season`, () => {
+    const world = createWorld(items(50), { width: 390, height: 420 });
+    for (const season of SEASONS) {
+      const meshes = meshesOf(realm, world, season);
+      assert.equal(meshes.length, world.bodies.length + 1);
+      meshes.forEach((mesh, index) => assertGood(mesh, `${season} ${world.bodies[index]?.key ?? 'garden'}`));
+    }
+  });
 
 test('the pictures of an atlas are in it, and they do not overlap', () => {
-  for (const pictures of [atlas.pictures, atlas.sky]) {
+  for (const pictures of WORLDS.flatMap(({ atlas }) => [atlas.pictures, atlas.sky])) {
     const parts = Object.entries(pictures).map(([name, [u, v, width, height]]) => ({
       name,
       left: u!,
@@ -136,6 +150,24 @@ function trianglesOf({ still }: Mesh, axis: 0 | 1 | 2 = 0, push = 0): Triangle[]
   );
 }
 
+const boxes = new WeakMap<readonly Triangle[], readonly [number[], number[]]>();
+function boxOf(triangles: readonly Triangle[]): readonly [number[], number[]] {
+  let box = boxes.get(triangles);
+  if (!box) {
+    const [low, high] = [
+      [Infinity, Infinity, Infinity],
+      [-Infinity, -Infinity, -Infinity],
+    ];
+    for (const point of triangles.flat())
+      point.forEach((value, axis) => {
+        low![axis] = Math.min(low![axis]!, value);
+        high![axis] = Math.max(high![axis]!, value);
+      });
+    boxes.set(triangles, (box = [low!, high!]));
+  }
+  return box;
+}
+
 /** Does a line meet one of these triangles, after its start? */
 function meets(triangles: readonly Triangle[], from: readonly number[], way: readonly number[]): boolean {
   const minus = (a: readonly number[], b: readonly number[]) => a.map((value, axis) => value - b[axis]!);
@@ -145,6 +177,15 @@ function meets(triangles: readonly Triangle[], from: readonly number[], way: rea
     a[0]! * b[1]! - a[1]! * b[0]!,
   ];
   const dot = (a: readonly number[], b: readonly number[]) => a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!;
+  // A line that does not meet the box of the piece meets none of its triangles.
+  const [low, high] = boxOf(triangles);
+  let [near, far] = [0, Infinity];
+  for (const axis of [0, 1, 2]) {
+    const [one, two] = [(low[axis]! - from[axis]!) / way[axis]!, (high[axis]! - from[axis]!) / way[axis]!];
+    near = Math.max(near, Math.min(one, two));
+    far = Math.min(far, Math.max(one, two));
+  }
+  if (near > far) return false;
   return triangles.some(([a, b, c]) => {
     const [ab, ac] = [minus(b!, a!), minus(c!, a!)];
     const side = cross(way, ac);
@@ -158,80 +199,87 @@ function meets(triangles: readonly Triangle[], from: readonly number[], way: rea
   });
 }
 
-test('no roof and no wall hides a mark that the cubes alone show', () => {
-  let count = 0;
-  const lost: string[] = [];
-  for (const size of [8, 20, 36, 64])
-    for (let arrangement = 0; arrangement < 3; arrangement++) {
-      const world = createWorld(items(size), { width: 390, height: 420 });
-      for (let index = 0; index < arrangement; index++) arrangeWorld(world, items(size));
-      world.bodies = world.bodies.filter((body) => !body.leaves);
-      const used = usedIn(world);
-      const isInCube = (from: readonly number[], way: readonly number[]) => {
-        for (let far = 0.05; far < 40; far += 0.04) {
-          const [x, y, z] = from.map((value, axis) => Math.floor(value + way[axis]! * far)) as [number, number, number];
-          if (used(x, y, z)) return true;
+for (const { name, realm } of WORLDS)
+  test(`${name}: no roof and no wall hides a mark that the cubes alone show`, () => {
+    let count = 0;
+    const lost: string[] = [];
+    for (const size of [8, 20, 36, 64])
+      for (let arrangement = 0; arrangement < 3; arrangement++) {
+        const world = createWorld(items(size), { width: 390, height: 420 });
+        for (let index = 0; index < arrangement; index++) arrangeWorld(world, items(size));
+        world.bodies = world.bodies.filter((body) => !body.leaves);
+        const used = usedIn(world);
+        const isInCube = (from: readonly number[], way: readonly number[]) => {
+          for (let far = 0.05; far < 40; far += 0.04) {
+            const [x, y, z] = from.map((value, axis) => Math.floor(value + way[axis]! * far)) as [
+              number,
+              number,
+              number,
+            ];
+            if (used(x, y, z)) return true;
+          }
+          return false;
+        };
+        const shapes = meshesOf(realm, world).map((mesh, index) => {
+          const body = world.bodies[index];
+          return body ? trianglesOf(mesh, body.side.axis, OUT[body.kind] * body.side.end) : trianglesOf(mesh);
+        });
+        for (const body of world.bodies) {
+          const sight = sightOf(body, world.plan, OUT[body.kind]);
+          if (!sight) continue;
+          for (const way of sight.to) {
+            if (sight.from.filter((from) => isInCube(from, way)).length > 1) continue;
+            count++;
+            const hidden = sight.from.filter((from) => shapes.some((shape) => meets(shape, from, way)));
+            if (hidden.length >= 4) lost.push(`${size} pieces, arrangement ${arrangement}, ${body.key}`);
+          }
         }
-        return false;
-      };
-      const shapes = meshesOf(world).map((mesh, index) => {
-        const body = world.bodies[index];
-        return body ? trianglesOf(mesh, body.side.axis, OUT[body.kind] * body.side.end) : trianglesOf(mesh);
-      });
-      for (const body of world.bodies) {
-        const sight = sightOf(body, world.plan, OUT[body.kind]);
-        if (!sight) continue;
-        for (const way of sight.to) {
-          if (sight.from.filter((from) => isInCube(from, way)).length > 1) continue;
+      }
+    assert.ok(count > 50, `${count} views of a mark`);
+    assert.deepEqual(lost, []);
+  });
+
+for (const { name, realm } of WORLDS)
+  test(`${name}: everything in the garden stands on the island, for each size of the building`, () => {
+    let count = 0;
+    for (let n = 2; n <= 6; n++)
+      for (let seed = 0; seed < 8; seed++) {
+        const plan = new Plan(n, seed);
+        const island = islandOf(plan);
+        const feet = verticesOf(realm.groundMesh(plan, 'spring').moving);
+        // A card has 4 corners, which have the same place: its foot.
+        for (let index = 0; index < feet.length; index += 4) {
+          const { at, mode } = feet[index]!;
+          const [x, y, z] = at as [number, number, number];
+          if (mode !== MODE.card || Math.abs(y - GROUND) > 1e-6) continue;
           count++;
-          const hidden = sight.from.filter((from) => shapes.some((shape) => meets(shape, from, way)));
-          if (hidden.length >= 4) lost.push(`${size} pieces, arrangement ${arrangement}, ${body.key}`);
+          const [dx, dz] = [x - island.middle, z - island.middle];
+          const edge = island.radius(Math.atan2(dz, dx));
+          assert.ok(Math.hypot(dx, dz) < edge * 0.93, `n ${n}, seed ${seed}: an object at ${x}, ${z} is in the air`);
         }
       }
-    }
-  assert.ok(count > 50, `${count} views of a mark`);
-  assert.deepEqual(lost, []);
-});
+    assert.ok(count > 500, `${count} objects`);
+  });
 
-test('everything in the garden stands on the island, for each size of the building', () => {
-  let count = 0;
-  for (let n = 2; n <= 6; n++)
-    for (let seed = 0; seed < 8; seed++) {
-      const plan = new Plan(n, seed);
-      const island = islandOf(plan);
-      const feet = verticesOf(japan.groundMesh(plan, 'spring').moving);
-      // A card has 4 corners, which have the same place: its foot.
-      for (let index = 0; index < feet.length; index += 4) {
-        const { at, mode } = feet[index]!;
-        const [x, y, z] = at as [number, number, number];
-        if (mode !== MODE.card || Math.abs(y - GROUND) > 1e-6) continue;
-        count++;
-        const [dx, dz] = [x - island.middle, z - island.middle];
-        const edge = island.radius(Math.atan2(dz, dx));
-        assert.ok(Math.hypot(dx, dz) < edge * 0.93, `n ${n}, seed ${seed}: an object at ${x}, ${z} is in the air`);
-      }
+for (const { name: world, realm } of WORLDS)
+  test(`${world}: the sky changes with no jump in a day, and the sun and the moon are never there together`, () => {
+    let before = moodAt(realm.day, 0);
+    for (let minute = 2; minute < 24 * 60; minute += 2) {
+      const now = moodAt(realm.day, minute / 60);
+      for (const name of ['top', 'mid', 'low', 'sun', 'sky', 'fog'] as const)
+        now[name].forEach((value, index) =>
+          assert.ok(Math.abs(value - before[name][index]!) < 0.03, `${name} jumps at ${minute / 60} h`),
+        );
+      // The disc changes only while it is off the sky, behind the hills or over the top.
+      if (now.disc.join() !== before.disc.join())
+        assert.ok(
+          [now, before].every(({ at }) => at[1] > 0.95 || at[1] < -0.1),
+          `the disc changes at ${minute / 60} h`,
+        );
+      before = now;
     }
-  assert.ok(count > 500, `${count} objects`);
-});
-
-test('the sky changes with no jump in a day, and the sun and the moon are never there together', () => {
-  let before = moodAt(japan.day, 0);
-  for (let minute = 2; minute < 24 * 60; minute += 2) {
-    const now = moodAt(japan.day, minute / 60);
-    for (const name of ['top', 'mid', 'low', 'sun', 'sky', 'fog'] as const)
-      now[name].forEach((value, index) =>
-        assert.ok(Math.abs(value - before[name][index]!) < 0.03, `${name} jumps at ${minute / 60} h`),
-      );
-    // The disc changes only while it is off the sky, behind the hills or over the top.
-    if (now.disc.join() !== before.disc.join())
-      assert.ok(
-        [now, before].every(({ at }) => at[1] > 0.95 || at[1] < -0.1),
-        `the disc changes at ${minute / 60} h`,
-      );
-    before = now;
-  }
-  assert.deepEqual(moodAt(japan.day, 0), moodAt(japan.day, 23.999));
-});
+    assert.deepEqual(moodAt(realm.day, 0), moodAt(realm.day, 23.999));
+  });
 
 test('the hour and the season come from the date of the phone', () => {
   assert.equal(hourOf(new Date(2_027, 0, 1, 18, 30)), 18.5);
@@ -240,12 +288,12 @@ test('the hour and the season come from the date of the phone', () => {
 });
 
 test('the files of a world have the sizes that the chip expects', () => {
-  const file = (name: string) => readFileSync(new URL(`../../../../assets/realms/japan/${name}`, import.meta.url));
-  for (const name of ['atlas.png', 'sky.png']) {
-    const png = file(name);
-    assert.equal(png.readUInt32BE(16), 2_048, `${name}: the width`);
-    assert.ok(png.length < 1_500_000, `${name}: ${png.length} bytes`);
-  }
+  for (const { name } of WORLDS)
+    for (const picture of ['atlas.png', 'sky.png']) {
+      const png = readFileSync(new URL(`../../../../assets/realms/${name}/${picture}`, import.meta.url));
+      assert.equal(png.readUInt32BE(16), 2_048, `${name}, ${picture}: the width`);
+      assert.ok(png.length < 1_500_000, `${name}, ${picture}: ${png.length} bytes`);
+    }
 });
 
 /** The numbers of the pieces that got a shape since the last call. */
@@ -275,52 +323,56 @@ test('a change of one piece makes only the shapes that it touches', () => {
   assert.ok(second.made.length < 6, `${second.made.length} shapes for one piece`);
 });
 
-test('a shape that was not made again is the shape that the block needs now', () => {
-  const world = createWorld(items(40), { width: 390, height: 420 });
-  const kept = new Map<number, Mesh>();
-  const shapes = createShapes(japan, { setPiece: (id, mesh) => (mesh ? kept.set(id, mesh) : kept.delete(id)) });
-  const finish = (of: typeof shapes, now: World) => {
-    of.watch(now, 'spring');
-    while (of.work(1_000));
-  };
-  finish(shapes, world);
-  // A piece on the top leaves: its neighbors get a roof or a wall where it was.
-  const top = world.bodies.reduce((best, body) =>
-    Math.max(...body.cells.map((cell) => cell[1])) > Math.max(...best.cells.map((cell) => cell[1])) ? body : best,
-  );
-  world.bodies = world.bodies.filter((body) => body !== top);
-  finish(shapes, world);
-  const fresh = new Map<number, Mesh>();
-  const again = createShapes(japan, { setPiece: (id, mesh) => mesh && fresh.set(id, mesh) });
-  finish(again, world);
-  assert.equal(kept.size, world.bodies.length + 1);
-  for (const body of world.bodies) {
-    const [old, now] = [kept.get(shapes.idOf(body)!)!, fresh.get(again.idOf(body)!)!];
-    for (const pass of PASSES) assert.deepEqual(old[pass].data, now[pass].data, `${body.key}: ${pass}`);
-  }
-});
-
-test('the corners of a full shape turn to the left of its normal, because the chip does not draw the back', () => {
-  const world = createWorld(items(30), { width: 390, height: 420 });
-  for (const mesh of meshesOf(world)) {
-    const vertices = verticesOf(mesh.still);
-    const order = mesh.still.indices();
-    const turns = new Set(Array.from({ length: order.length / 3 }, (_, at) => order.slice(at * 3, at * 3 + 3).join()));
-    for (let index = 0; index < order.length; index += 3) {
-      // The rock has the two sides.
-      if (turns.has([order[index], order[index + 2], order[index + 1]].join())) continue;
-      const [a, b, c] = [0, 1, 2].map((corner) => vertices[order[index + corner]!]!);
-      const [ab, ac] = [b!, c!].map((corner) => corner.at.map((value, axis) => value - a!.at[axis]!));
-      const normal = [
-        ab![1]! * ac![2]! - ab![2]! * ac![1]!,
-        ab![2]! * ac![0]! - ab![0]! * ac![2]!,
-        ab![0]! * ac![1]! - ab![1]! * ac![0]!,
-      ];
-      const facing = normal.reduce((sum, value, axis) => sum + value * a!.normal[axis]!, 0);
-      assert.ok(facing > -1e-4, `a wall that is not drawn: ${facing}`);
+for (const { name, realm } of WORLDS)
+  test(`${name}: a shape that was not made again is the shape that the block needs now`, () => {
+    const world = createWorld(items(40), { width: 390, height: 420 });
+    const kept = new Map<number, Mesh>();
+    const shapes = createShapes(realm, { setPiece: (id, mesh) => (mesh ? kept.set(id, mesh) : kept.delete(id)) });
+    const finish = (of: typeof shapes, now: World) => {
+      of.watch(now, 'spring');
+      while (of.work(1_000));
+    };
+    finish(shapes, world);
+    // A piece on the top leaves: its neighbors get a roof or a wall where it was.
+    const top = world.bodies.reduce((best, body) =>
+      Math.max(...body.cells.map((cell) => cell[1])) > Math.max(...best.cells.map((cell) => cell[1])) ? body : best,
+    );
+    world.bodies = world.bodies.filter((body) => body !== top);
+    finish(shapes, world);
+    const fresh = new Map<number, Mesh>();
+    const again = createShapes(realm, { setPiece: (id, mesh) => mesh && fresh.set(id, mesh) });
+    finish(again, world);
+    assert.equal(kept.size, world.bodies.length + 1);
+    for (const body of world.bodies) {
+      const [old, now] = [kept.get(shapes.idOf(body)!)!, fresh.get(again.idOf(body)!)!];
+      for (const pass of PASSES) assert.deepEqual(old[pass].data, now[pass].data, `${body.key}: ${pass}`);
     }
-  }
-});
+  });
+
+for (const { name, realm } of WORLDS)
+  test(`${name}: the corners of a full shape turn to the left of its normal, because the chip does not draw the back`, () => {
+    const world = createWorld(items(30), { width: 390, height: 420 });
+    for (const mesh of meshesOf(realm, world)) {
+      const vertices = verticesOf(mesh.still);
+      const order = mesh.still.indices();
+      const turns = new Set(
+        Array.from({ length: order.length / 3 }, (_, at) => order.slice(at * 3, at * 3 + 3).join()),
+      );
+      for (let index = 0; index < order.length; index += 3) {
+        // The rock has the two sides.
+        if (turns.has([order[index], order[index + 2], order[index + 1]].join())) continue;
+        const [a, b, c] = [0, 1, 2].map((corner) => vertices[order[index + corner]!]!);
+        const [ab, ac] = [b!, c!].map((corner) => corner.at.map((value, axis) => value - a!.at[axis]!));
+        const normal = [
+          ab![1]! * ac![2]! - ab![2]! * ac![1]!,
+          ab![2]! * ac![0]! - ab![0]! * ac![2]!,
+          ab![0]! * ac![1]! - ab![1]! * ac![0]!,
+        ];
+        const facing = normal.reduce((sum, value, axis) => sum + value * a!.normal[axis]!, 0);
+        assert.ok(facing > -1e-4, `a wall that is not drawn: ${facing}`);
+      }
+    }
+  });
 
 test('a phone that is too slow for a motion gets a smaller picture, and a fast one keeps it', () => {
   const fast = createPace();

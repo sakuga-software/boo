@@ -1,7 +1,6 @@
 import { hex, type Color } from '../../skins';
 import type { Kind } from '../../world/world';
 import type { Pen } from '../engine/pen';
-import type { Surroundings } from '../engine/realm';
 import atlas from './atlas.json';
 
 // The colors of the Japanese world. Red is only for what waits for the person, except for the gate and the bridge, which
@@ -28,6 +27,8 @@ export const VERMILION = hex('#D8492C');
 export const SLATE = hex('#4B5566');
 export const PAPER = hex('#FBEFD2');
 export const LAMP: Color = [1, 0.68, 0.3];
+/** The paper of a lamp. */
+export const LANTERN: Color = [1, 0.93, 0.78];
 
 /** The level of the garden: the building stands on a stone base, so the trees hide less of it. */
 export const GARDEN = -1;
@@ -38,9 +39,4 @@ export interface Leaves {
   puffs: readonly [Color, Color];
   grass: Color;
   isMaple: boolean;
-}
-
-/** What a piece must know of the block around it. */
-export interface Site extends Surroundings {
-  leaves: Leaves;
 }

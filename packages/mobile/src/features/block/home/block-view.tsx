@@ -1,21 +1,12 @@
 import { isDevice } from 'expo-device';
 import { GLView, type ExpoWebGLRenderingContext } from 'expo-gl';
 import { useEffect, useRef, useState } from 'react';
-import {
-  AccessibilityInfo,
-  AppState,
-  Image,
-  Pressable,
-  StyleSheet,
-  View,
-  type GestureResponderEvent,
-} from 'react-native';
+import { AccessibilityInfo, AppState, Pressable, StyleSheet, View, type GestureResponderEvent } from 'react-native';
 import { Icon } from '@/ui/icon';
 import { Label } from '@/ui/kit';
 import { PALETTES, type Palette } from '@/ui/theme';
 import { createRenderer, type Renderer } from '../cubes/gl';
 import { pieceAt, targetsOf, type Point } from '../world/pick';
-import { atlasOf, loadAtlas, skyOf } from '../cubes/skin-files';
 import { loadRealm, realmOf } from '../realm/files';
 import { createPace } from '../realm/engine/pace';
 import { createRealmStage, type Rest } from '../realm/engine/stage';
@@ -34,7 +25,6 @@ import {
   waitingBehind,
   type Item,
   type Kind,
-  type Room,
   type World,
 } from '../world/world';
 import { restoreWorld, type SavedBlock } from './memory';
@@ -138,18 +128,13 @@ const FOOT = 46;
 /** What is behind the block before the pictures of a painted world are ready: the title over it is white. */
 const EARLY_SKY = '#1B2547';
 
-function roomOf(skin: Skin): Room {
-  if (skin === 'plain') return 'none';
-  return realmOf(skin) ? 'garden' : 'island';
-}
-
 /** Draws a frame, and returns what the painted world must still finish. */
 function paint(state: Engine, world: World, isStill: boolean): Rest {
   const { chip, painted, inset } = state;
   if (!chip) return undefined;
   const pixels = { width: chip.gl.drawingBufferWidth, height: chip.gl.drawingBufferHeight };
   let rest: Rest;
-  if (painted === 'japan') {
+  if (painted !== 'plain') {
     rest = chip.realm?.stage.draw(world, {
       hour: hourOf(state.now),
       season: seasonOf(state.now),
@@ -162,15 +147,7 @@ function paint(state: Engine, world: World, isStill: boolean): Rest {
       isStill,
     });
   } else {
-    const atlas = painted === 'plain' ? undefined : atlasOf(painted);
-    chip.stage.draw(
-      world,
-      painted,
-      atlas,
-      COLORS[painted === 'plain' && inset === 0 ? state.scheme : 'dark'],
-      pixels,
-      inset,
-    );
+    chip.stage.draw(world, COLORS[inset === 0 ? state.scheme : 'dark'], pixels, inset);
   }
   // `getError` waits for the chip. Without it, a slow chip gets frames faster than it draws them, and the screen is late.
   chip.gl.getError();
@@ -326,7 +303,7 @@ export function BlockView({
       if (saved) state.world = restoreWorld(saved, screen);
       else if (items) state.world = createWorld(items, screen);
       else return;
-      dressWorld(state.world, roomOf(state.painted));
+      dressWorld(state.world, state.painted === 'plain' ? 'none' : 'garden');
       state.synced = !saved;
       wait = saved ? REPLAY_MS : 0;
     }
@@ -360,15 +337,15 @@ export function BlockView({
     const isWanted = () => state.skin === skin && state.chip !== undefined && state.isOpen;
     const show = () => {
       state.painted = skin;
-      if (state.world) dressWorld(state.world, roomOf(skin));
+      if (state.world) dressWorld(state.world, skin === 'plain' ? 'none' : 'garden');
       setPainted(skin);
       run();
     };
     const load = async () => {
       const realm = realmOf(skin);
-      if (realm) {
+      if (realm && skin !== 'plain') {
         const pictures = await loadRealm(skin);
-        if (!isWanted() || !pictures) return;
+        if (!isWanted()) return;
         const chip = state.chip!;
         if (chip.realm?.skin !== skin) {
           chip.realm = { skin, stage: createRealmStage(chip.gl, realm) };
@@ -378,10 +355,6 @@ export function BlockView({
         const { stage } = chip.realm;
         while (isWanted() && state.world && !stage.prepare(state.world, seasonOf(state.now)))
           await new Promise((next) => requestAnimationFrame(next));
-      } else if (skin !== 'plain' && skin !== 'japan') {
-        const atlas = await loadAtlas(skin);
-        if (!isWanted()) return;
-        state.chip!.renderer.setAtlas(atlas);
       }
       if (isWanted()) show();
     };
@@ -463,13 +436,6 @@ export function BlockView({
         onResponderRelease={end}
         onResponderTerminate={cancel}
       >
-        {painted === 'plain' || painted === 'japan' ? null : (
-          <Image
-            source={skyOf(painted)}
-            resizeMode="cover"
-            style={[StyleSheet.absoluteFill, { width, height }, palette.scheme === 'light' && styles.card]}
-          />
-        )}
         <GLView pointerEvents="none" style={StyleSheet.absoluteFill} msaaSamples={SAMPLES} onContextCreate={openChip} />
       </View>
       {behind > 0 ? (
@@ -495,7 +461,6 @@ export function BlockView({
 }
 
 const styles = StyleSheet.create({
-  card: { borderRadius: 24 },
   chip: { top: 8, height: 36, borderRadius: 18, paddingHorizontal: 12, backgroundColor: 'rgba(15,13,20,0.62)' },
   behind: {
     position: 'absolute',

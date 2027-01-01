@@ -1,9 +1,9 @@
 import { hex } from '../../skins';
 import type { Plan } from '../../world/city';
 import { noise } from '../../world/shape';
-import { drawIsland, GROUND, heightAt, islandOf, radians, type Island } from '../engine/island';
-import { MODE } from '../engine/mode';
-import type { Vector } from '../engine/painter';
+import { drawIsland, GROUND, heightAt, islandOf, type Island } from '../engine/island';
+import { lampLine } from '../engine/props';
+import { bridge, distance, water } from '../engine/water';
 import type { Mesh } from '../engine/vertex';
 import { LAYER, mul, Pen, WHITE, type P3 } from '../engine/pen';
 import { atlas, DARK, GOLD, VERMILION, WOOD, type JapanPen, type Leaves, type Sprite } from './look';
@@ -47,8 +47,6 @@ const LINES = [
   [214, 246],
 ] as const;
 
-const distance = (a: Vector, b: Vector) => Math.hypot(a[0] - b[0], a[2] - b[2]);
-
 export function gardenMesh(plan: Plan, leaves: Leaves): Mesh {
   const pen = new Pen(atlas.pictures);
   const island = islandOf(plan);
@@ -56,7 +54,8 @@ export function gardenMesh(plan: Plan, leaves: Leaves): Mesh {
   drawIsland(pen, island, { stone: [1.12, 1.08, 1.02], ground: mul(leaves.grass, 1.5), rock: [1.1, 1.06, 1.08] });
   const pond = spot(POND, 0.95);
   const gate = spot(GATE, 1.25);
-  water(pen, island, pond);
+  const stream = water(pen, island, pond, { color: WHITE, stone: [0.95, 0.94, 0.92] });
+  bridge(pen, stream, { floor: hex('#B5523A'), rail: VERMILION });
   torii(pen, gate);
   path(pen, island, gate);
 
@@ -81,105 +80,9 @@ export function gardenMesh(plan: Plan, leaves: Leaves): Mesh {
       pen.card('bush', place, 0.34 + size * 0.14, { tint: mul(color, 0.95), sway: 0.01 });
     } else pen.card('fern', place, 0.28 + size * 0.1, { sway: 0.05, phase: index, tint: leaves.grass });
   }
-  for (const [from, to] of LINES) lamps(pen, island, from, to);
+  for (const line of LINES)
+    lampLine(pen, island, line, { post: WOOD, rope: DARK, tint: [1, 0.86, 0.66], light: [1, 0.62, 0.28] });
   return pen.mesh;
-}
-
-/** The pond, the stream that leaves it, and its fall over the edge. */
-function water(pen: JapanPen, island: Island, pond: P3): void {
-  const { at, middle, radius } = island;
-  const count = 22;
-  const shore = (index: number, part: number, up: number): P3 => {
-    const angle = (index * 2 * Math.PI) / count;
-    const size = (0.92 + 0.16 * Math.sin(angle * 2 + 1) + 0.08 * Math.sin(angle * 3)) * part;
-    return [pond[0] + Math.cos(angle) * size * 1.15, GROUND + up, pond[2] + Math.sin(angle) * size];
-  };
-  for (let index = 0; index < count; index++) {
-    pen.poly([[pond[0], GROUND + 0.03, pond[2]], shore(index + 1, 1, 0.03), shore(index, 1, 0.03)], {
-      color: WHITE,
-      mode: MODE.water,
-      normal: [0, 1, 0],
-    });
-    if (index % 2) continue;
-    const [x, y, z] = shore(index, 1.08, 0);
-    const half = 0.1 + noise(index, 92) * 0.09;
-    const low: P3 = [x - half, y, z - half * 0.8];
-    pen.box(low, [x + half, y + half * 1.1, z + half * 0.8], [0.95, 0.94, 0.92], LAYER.stone, 'b', 0.8);
-  }
-
-  const angle = Math.atan2(pond[2] - middle, pond[0] - middle);
-  const from = distance(pond, [middle, 0, middle]);
-  const edge = radius(angle);
-  const across: P3 = [-Math.sin(angle), 0, Math.cos(angle)];
-  const beside = ([x, y, z]: P3, side: number): P3 => [x + across[0] * side, y, z + across[2] * side];
-  const line = [
-    [from + 0.6, 0.035],
-    [edge - 0.12, 0.04],
-    [edge + 0.08, 0],
-    [edge + 0.24, -0.3],
-    [edge + 0.32, -1],
-    [edge + 0.36, -2],
-    [edge + 0.38, -3.2],
-    [edge + 0.38, -4.6],
-  ] as const;
-  const half = (index: number) => 0.36 * (1 + Math.max(0, index - 2) * 0.1);
-  let fallen = 0;
-  line.slice(1).forEach(([far, low], index) => {
-    const [near, high] = line[index]!;
-    const [a, b] = [at(angle, near, GROUND + high), at(angle, far, GROUND + low)];
-    const next = fallen + Math.hypot(far - near, low - high) * (index < 2 ? 0.25 : 1);
-    const [wide, wider] = [half(index), half(index + 1)];
-    const isStream = index === 0;
-    pen.poly([beside(a, -wide), beside(b, -wider), beside(b, wider), beside(a, wide)], {
-      color: WHITE,
-      mode: isStream ? MODE.water : MODE.fall,
-      ...(isStream ? { normal: [0, 1, 0] as const } : { to: 'decal' as const }),
-      uv: [
-        [0, fallen],
-        [0, next],
-        [1, next],
-        [1, fallen],
-      ],
-    });
-    fallen = next;
-  });
-  for (let index = 0; index < 7; index++) {
-    const foot = at(angle + (noise(index, 93) - 0.5) * 0.16, edge + 0.5, GROUND - 3.4 + noise(index, 94) * 0.7);
-    pen.steam(foot, 0.75, 0.42, index / 7, 0.11);
-  }
-  bridge(pen, at(angle, (from + 0.98 + edge) / 2 - 0.1), angle);
-}
-
-function bridge(pen: JapanPen, [x, y, z]: P3, angle: number): void {
-  const [steps, half, wide] = [7, 0.85, 0.2];
-  /** `side`: from -1 to 1 across the bridge. */
-  const at = (step: number, side: number, up: number): P3 => {
-    const along = (step / steps - 0.5) * 2;
-    return [
-      x + Math.cos(angle) * side * wide - Math.sin(angle) * along * half,
-      y + 0.06 + 0.3 * (1 - along * along) + up,
-      z + Math.sin(angle) * side * wide + Math.cos(angle) * along * half,
-    ];
-  };
-  for (let step = 0; step < steps; step++) {
-    const [near, far] = [step * 0.3, (step + 1) * 0.3];
-    pen.poly([at(step, -1, 0), at(step + 1, -1, 0), at(step + 1, 1, 0), at(step, 1, 0)], {
-      color: hex('#B5523A'),
-      layer: LAYER.timber,
-      normal: [0, 1, 0],
-      uv: [
-        [0, near],
-        [0, far],
-        [0.5, far],
-        [0.5, near],
-      ],
-    });
-    for (const side of [-1, 1]) {
-      pen.bar(at(step, side, 0.22), at(step + 1, side, 0.22), 0.045, VERMILION);
-      pen.bar(at(step, side, 0), at(step + 1, side, 0), 0.06, mul(VERMILION, 0.8));
-      pen.bar(at(step, side, 0), at(step, side, 0.25), 0.035, VERMILION);
-    }
-  }
 }
 
 /** The gate on the way to the door. */
@@ -211,28 +114,5 @@ function path(pen: JapanPen, { n, radius }: Island, [, , z]: P3): void {
     const half = 0.19 + noise(index, 95) * 0.05;
     const low: P3 = [x - half * 0.7, GROUND, across - half];
     pen.box(low, [x + half * 0.7, GROUND + 0.045, across + half], [1.2, 1.17, 1.1], LAYER.stone, 'b', 0.7);
-  }
-}
-
-/** A line of small lamps between two posts. */
-function lamps(pen: JapanPen, { at, radius }: Island, from: number, to: number): void {
-  const [a, b] = [from, to].map((degrees) => at(radians(degrees), radius(radians(degrees)) * 0.95)) as [P3, P3];
-  for (const [x, y, z] of [a, b]) pen.bar([x, y, z], [x, y + 0.95, z], 0.045, WOOD);
-  const line = (part: number): P3 => [
-    a[0] + (b[0] - a[0]) * part,
-    GROUND + 0.93 - 0.8 * part * (1 - part),
-    a[2] + (b[2] - a[2]) * part,
-  ];
-  for (let index = 0; index < 8; index++) pen.bar(line(index / 8), line((index + 1) / 8), 0.016, DARK);
-  for (let index = 1; index < 5; index++) {
-    const [x, y, z] = line(index / 5);
-    pen.card('lantern', [x, y, z], 0.27, {
-      from: 'top',
-      sway: 0.18,
-      phase: from + index,
-      tint: [1, 0.86, 0.66],
-      glow: 1,
-    });
-    pen.halo([x, y - 0.15, z], 0.5, [1, 0.62, 0.28], 0.5, index);
   }
 }

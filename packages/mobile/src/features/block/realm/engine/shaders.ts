@@ -97,6 +97,11 @@ void main() {
       p += n * (sin(t * 2.6 + ph + aFace.y * 4.) * .55 + .35 * sin(t * 1.1 + ph) + .3) * aFx.y * free;
       n = normalize(n + vec3(.0, .35, 0.) * cos(t * 2.6 + ph + aFace.y * 4.) * free);
     }
+    if (mode == SPIN) {
+      float r = t * aFx.y * 4. + ph;
+      vec3 side = normalize(cross(vec3(0., 1., 0.), n));
+      p += side * (aFace.x * cos(r) - aFace.y * sin(r)) + vec3(0., aFace.x * sin(r) + aFace.y * cos(r), 0.);
+    }
     p = uPiece + (p - uPiece) * uScale;
   }
   p.y += uDrop;
@@ -154,7 +159,7 @@ uniform sampler2D uAtlas;
 uniform sampler2DArray uMats;
 uniform sampler2DShadow uShadow;
 uniform vec3 uSun, uSky, uGround, uFog, uLT, uLow, uTop;
-uniform float uAlpha, uLight, uNight, uSnow, uTime, uCut, uBase;
+uniform float uAlpha, uLight, uNight, uSnow, uTime, uCut, uBase, uWarm;
 layout(location = 0) out vec4 o;
 layout(location = 1) out vec4 e;
 ${NOISE}
@@ -212,9 +217,10 @@ void main() {
     }
     c += ring * .22;
     c += smoothstep(1.52, 1.6, r) * .35 * (uSun + .3);
-    c *= mix(1., .8, uNight);
+    c *= mix(1., .8, uNight) * vColor.rgb;
+    c += vColor.rgb * glow * (.3 + .7 * uNight) * smoothstep(.9, 1.5, r);
     o = vec4(c, 1.);
-    e = vec4(0., 0., 0., .15);
+    e = vec4(vColor.rgb * glow * uNight * .25, .15);
     return;
   }
   if (mode == FALL) {
@@ -226,6 +232,7 @@ void main() {
     a = ed * (.62 + .38 * k) * (1. - smoothstep(2.2, 4.6, vUv.y));
     if (a < .03)
       discard;
+    c *= vColor.rgb;
     o = vec4(c * a, a);
     e = vec4(0., 0., 0., .0);
     return;
@@ -296,9 +303,9 @@ void main() {
     }
     vec3 warm = vUv.z < -.5 ? raw * mix(vec3(1.), vColor.rgb, .9) : col;
     float k = g * (.18 + .9 * uNight);
-    vec3 lit = vUv.z < -.5 ? warm * warm * vec3(1.08, .95, .8) : warm;
+    vec3 lit = vUv.z < -.5 ? warm * warm * mix(vec3(1.), vec3(1.08, .95, .8), uWarm) : warm;
     c = mix(c, lit, clamp(k, 0., 1.) * .92);
-    em = warm * vec3(1., .66, .32) * k * .5 * a;
+    em = warm * mix(vec3(.85), vec3(1., .66, .32), uWarm) * k * .5 * a;
   }
   c += (1. - c) * uLight;
   float f = (1. - smoothstep(uBase - 6., uBase - 1.2, vAt.y));
@@ -471,6 +478,13 @@ void main() {
              (d - .5) * uBox.x + cos(uTime * .5 + s * 1.3) * .4);
     size = .035 + .05 * a;
     alpha = smoothstep(0., .08, y) * (1. - smoothstep(.92, 1., y));
+  } else if (uKind == 4) {  // rain
+    float sp = 7. + 3. * b;
+    float y = fract(c - uTime * sp / uBox.y);
+    p = vec3((a - .5) * uBox.x + y * .9, (y - .25) * uBox.y, (d - .5) * uBox.x);
+    f = vec2(q.x * .16 + q.y * .32, q.y * 3.4);
+    size = .07;
+    alpha = .22 + .3 * d;
   } else {
     p = vec3((a - .5) * uBox.x * .8 + sin(uTime * .4 * (1. + b) + s) * .9,
              -.6 + b * b * uBox.y * .35 + sin(uTime * .7 + s * 2.) * .35,
@@ -515,6 +529,9 @@ void main() {
   } else if (uKind == 3) {
     a = (1. - smoothstep(.3, 1., length(vQ))) * .95;
     c = vec3(.96, .98, 1.) * min(L * 1.25, vec3(1.1));
+  } else if (uKind == 4) {
+    a = (1. - abs(vQ.x)) * (1. - vQ.y * vQ.y);
+    c = mix(vec3(.72, .86, 1.), L, .4);
   } else {
     float f = clamp(1. - length(vQ), 0., 1.);
     float k = (f * f * .5 + smoothstep(.72, .95, f)) * vC.w * (.15 + .85 * uNight);
