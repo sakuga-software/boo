@@ -106,8 +106,8 @@ export interface Camera {
   middle: Cell;
 }
 
-/** What is around the building: nothing, an island with lamps, or an island with a garden. */
-export type Room = 'none' | 'island' | 'garden';
+/** What is around the building: nothing, or an island with a garden. */
+export type Room = 'none' | 'garden';
 
 export interface World {
   screen: { width: number; height: number };
@@ -136,7 +136,6 @@ const groundFor = (items: readonly Item[]) => groundOf(items.map(({ lines }) => 
 /** The room over the building and under it, in cells. */
 const ROOMS: Record<Room, { over: number; under: number; beside: number }> = {
   none: { over: 0, under: 0, beside: 0 },
-  island: { over: 1, under: 1.3, beside: 0.5 },
   garden: { over: 1.5, under: 2.9, beside: 1.5 },
 };
 

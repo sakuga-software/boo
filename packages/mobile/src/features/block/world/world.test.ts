@@ -3,13 +3,10 @@ import { test } from 'node:test';
 import { report } from '@/features/pulls/report-fixture';
 import { Plan } from './city';
 import { fallOf, fullnessOf, groundOf, placeOf, sidesOf, type Place } from './layout';
-import atlases from '../cubes/atlases.json';
 import { STRIDE } from '../cubes/gl';
-import { countOf, groundMesh, meshOf, type Atlas } from '../cubes/mesh';
+import { countOf, meshOf } from '../cubes/mesh';
 import { pieceAt, targetsOf } from './pick';
 import { cubesOf, FAMILIES, familyOf, keyOf, SIDES, type Cell } from './shape';
-import { SPRITES } from '../cubes/looks';
-import { SKINS } from '../skins';
 import { markFace } from './mark';
 import {
   arrangeWorld,
@@ -215,50 +212,12 @@ const usedIn = (world: World) => {
   return (x: number, y: number, z: number) => used.has(keyOf(x, y, z));
 };
 
-test('each skin gives good shapes: no wrong number, in its picture, and the plain one has walls only', () => {
+test('the cubes of each piece have a good shape', () => {
   const world = createWorld(items(50), SCREEN);
-  const { plan, bodies } = world;
-  const walls = new Map(
-    bodies.map((body) => [
-      body.key,
-      countOf(meshOf(body, TINT, { skin: 'plain', atlas: undefined, used: usedIn(world), plan })),
-    ]),
-  );
-  for (const skin of SKINS) {
-    if (skin === 'plain' || skin === 'japan') continue;
-    const atlas: Atlas = atlases[skin];
-    let dressed = 0;
-    for (const body of bodies) {
-      const mesh = meshOf(body, TINT, { skin, atlas, used: usedIn(world), plan });
-      if (countOf(mesh) > walls.get(body.key)!) dressed++;
-      assertGood(mesh, `${skin} ${body.key}`);
-    }
-    assert.ok(dressed > bodies.length * 0.9, `${skin}: ${dressed} pieces of ${bodies.length} have details`);
-    assertGood(groundMesh(skin, atlas, plan, 12), `${skin}: the ground`);
-  }
-});
-
-function assertGood({ solid, clear, glow }: ReturnType<typeof meshOf>, label: string): void {
-  for (const list of [solid, clear, glow]) {
-    assert.equal(list.length % (3 * STRIDE), 0, label);
-    assert.ok(list.every(Number.isFinite), `${label}: a wrong number`);
-  }
-  for (const list of [solid, clear])
-    for (let at = 0; at < list.length; at += STRIDE)
-      for (const part of [list[at + 3]!, list[at + 4]!])
-        assert.ok(part >= 0 && part <= 1, `${label}: out of the picture`);
-}
-
-test('the picture of each skin has the same parts, and they do not overlap', () => {
-  for (const skin of SKINS) {
-    if (skin === 'plain' || skin === 'japan') continue;
-    const parts = SPRITES.map((name) => ({ name, ...atlases[skin][name] }));
-    for (const a of parts)
-      for (const b of parts)
-        assert.ok(
-          a === b || a.u + a.w <= b.u || b.u + b.w <= a.u || a.v + a.h <= b.v || b.v + b.h <= a.v,
-          `${skin}: ${a.name} is on ${b.name}`,
-        );
+  for (const body of world.bodies) {
+    const mesh = meshOf(body, TINT, { used: usedIn(world), plan: world.plan });
+    assert.ok(mesh.length > 0 && mesh.length % (3 * STRIDE) === 0, body.key);
+    assert.ok(mesh.every(Number.isFinite), `${body.key}: a wrong number`);
   }
 });
 
@@ -586,8 +545,8 @@ test('a large block is fast to build and to draw', () => {
   const world = createWorld(items(64), SCREEN);
   const built = performance.now() - start;
   const first = performance.now();
-  const dress = { skin: 'haunted', atlas: atlases.haunted, used: usedIn(world), plan: world.plan } as const;
-  const count = world.bodies.reduce((sum, body) => sum + countOf(meshOf(body, TINT, dress)), 0);
+  const setting = { used: usedIn(world), plan: world.plan };
+  const count = world.bodies.reduce((sum, body) => sum + countOf(meshOf(body, TINT, setting)), 0);
   const dressed = performance.now() - first;
   console.log(
     `64 pieces: built in ${built.toFixed(0)} ms, dressed in ${dressed.toFixed(0)} ms, ${Math.round(count / 3)} triangles`,

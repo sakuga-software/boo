@@ -125,17 +125,17 @@ The first tab shows all the pull requests as one block (`src/features/block`), a
 - **A piece grows in the plan** (`layout.ts`). It does not come with its shape: it starts where a ray from the camera can
   see it from one of the four points of view, so a turn always shows it. Then it grows cube by cube where the plan needs
   it. Of about 40 tries, the block keeps the best one. No cell that shows is a hole.
-- **The skins** (`cubes/looks.ts`, `cubes/mesh.ts`) dress the pieces. Cubes is the default, with no detail. Haunted, Medieval and
-  Cyberpunk have each a picture with their walls, windows and objects, and rules: a roof where nothing is above, a balcony
-  or a window on a free wall, posts under a floor that hangs, trees and lamps on the island. A draft is a building site, and
-  a merged piece has its lights off. A skin moves nothing, and the walls keep the color of the state.
-  [`assets/skins`](assets/skins/README.md) says how to make the pictures.
-- **Japan is a painted world** (`realm/japan`), not only a skin: real roofs, a garden, shadows, and a sky behind the title. The sky
-  follows the hour and the season of the phone. The world says the state too: somebody works behind the windows of a pull
-  request in progress, a mark is a lamp in front of the roofs, a draft has a scaffold, a merged piece has its lights off, and
-  a merge sends three lamps in the sky. A roof that would hide a mark becomes a terrace, and no tree is higher than the
-  base of the walls behind it: the tests check both.
-  `realm/engine` draws any world and makes the shapes that the worlds share, and `realm/japan` has what is only Japanese. [`assets/realms`](assets/realms/README.md) says how to make the pictures.
+- **The styles.** Cubes is the default, with no detail. The four others are painted worlds (`realm`): a haunted manor, a medieval
+  town, a Japanese castle and a cyberpunk block, each with real roofs, a garden, shadows, and a sky behind the title. A style
+  moves nothing, and the walls keep the color of the state. The sky follows the hour and the season of the phone.
+  A world says the state too: somebody works behind the windows of a pull request in progress, a mark is a lamp in front of the
+  roofs, a draft has a scaffold, a merged piece has its lights off, and a merge sends three lamps in the sky. Red is only for
+  what waits for the person. A roof that would hide a mark becomes a terrace, and no tree is higher than the base of the walls
+  behind it: the tests check both, for each world.
+- **To add a world**, make a folder beside `realm/japan` with its colors (`look.ts`), its sky, its garden and its `Craft`: how a
+  wall, a roof, a terrace and a window look. `realm/engine` does the rest: `house.ts` knows which walls show and where a roof
+  fits, and `facade.ts`, `roofs.ts`, `props.ts`, `plants.ts`, `water.ts` and `landscape.ts` have the parts that worlds share.
+  [`assets/realms`](assets/realms/README.md) says how to make the pictures.
 - **The size and the type.** The count of cubes, from 2 to 12, shows the lines that change. The type of the title gives the way to
   grow (`shape.ts`): a `feat` has arms, a `fix` is long with a bend, a `refactor` or a `perf` turns at each cube, a `chore`, a
   `build` or a `ci` is compact, a `docs` is flat, a `test` goes up and down.
@@ -145,8 +145,8 @@ The first tab shows all the pull requests as one block (`src/features/block`), a
 - **The block moves little.** An older piece does not move when a new one comes. When a pull request leaves, the
   pieces above it fall. If the tower is too slim or too flat, or if its sides have holes, all the pieces grow again.
 - **The files** (`src/features/block`). `world` has the block with no drawing: `shape.ts` the sizes and the types, `city.ts` the plan,
-  `layout.ts` the growth and the places, `world.ts` the motion, `pick.ts` the piece under a finger. `cubes` draws the cubes and
-  the skins with one picture, `realm` draws the painted worlds, and `home` is the screen. All but `home` is pure and has tests:
+  `layout.ts` the growth and the places, `world.ts` the motion, `pick.ts` the piece under a finger. `cubes` draws the plain
+  cubes, `realm` draws the painted worlds, and `home` is the screen. All but `home` is pure and has tests:
   one compares the piece under a finger with a ray for each point of the screen.
   `block-view.tsx` gives the shapes to the graphics chip (`expo-gl`) when the block changes, then only the point of view and
   the falls. It draws a frame only while something moves. A painted world always moves: it draws 30 frames in a second, and none

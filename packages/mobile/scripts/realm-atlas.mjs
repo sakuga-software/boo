@@ -16,7 +16,76 @@ const GAP = 10;
  * `shift`: for a picture that goes over its part of the sheet, how many pixels to add on its left and on its right.
  * `sky`: the part of a sheet for each picture, and its width.
  */
+/** The sheets of these worlds have the same places. */
+const WALLS = [
+  ['matA', 0, 0, 6, 0.92],
+  ['matA', 1, 0, 6, 0.86],
+  ['matA', 0, 1, 6, 0.84],
+  ['matA', 1, 1, 30, 0.86],
+  ['matB', 0, 0, 6],
+  ['matB', 1, 0, 6],
+  ['matB', 0, 1, 6],
+  ['matB', 1, 1, 6],
+];
+const BOO = [3, 2, { booLamp: 360, booCalm: 300, booSleep: 300, booRain: 360, booMask: 320, booWork: 320 }];
+const SKY = {
+  peak: ['far', '2720x930+0+0', 1100],
+  hills: ['far', '2720x600+0+930', 2030],
+  cumA: ['cloud', '1024x1010+0+0', 480],
+  cumB: ['cloud', '1024x1010+1024+0', 480],
+  bankA: ['cloud', '1024x580+0+1015', 620],
+  bankB: ['cloud', '1024x580+1024+1015', 620],
+  mistA: ['cloud', '1024x448+0+1600', 620],
+  mistB: ['cloud', '1024x448+1024+1600', 620],
+};
+const HEIGHTS = { atlas: 2048, sky: 2048 };
+
 const WORLDS = {
+  haunted: {
+    walls: WALLS,
+    sheets: {
+      // prettier-ignore
+      face: [3, 3, { gothic: 300, sash: 290, rose: 300, door: 340, boarded: 290, wide: 400, lancet: 300, shut: 260, green: 320 }],
+      // prettier-ignore
+      prop: [3, 3, { lantern: 260, graves: 300, pumpkins: 300, bat: 260, cat: 260, raven: 240, candles: 280, mushrooms: 280, gargoyle: 300 }],
+      // prettier-ignore
+      tree: [3, 3, { puffA: 320, puffB: 320, puffC: 180, fir: 320, ivy: 300, bramble: 260, deadA: 440, deadB: 420, grass: 240 }],
+      boo: BOO,
+    },
+    shift: { booLamp: [0, 70], booCalm: [-70, 0], booRain: [0, 70], booMask: [-80, 0] },
+    sky: SKY,
+    heights: HEIGHTS,
+  },
+  medieval: {
+    walls: WALLS,
+    sheets: {
+      // prettier-ignore
+      face: [3, 3, { arch: 300, cross: 290, rose: 290, door: 340, open: 360, wide: 400, slit: 260, shut: 260, flower: 320 }],
+      // prettier-ignore
+      prop: [3, 3, { lantern: 260, well: 320, rocks: 260, dove: 260, sheep: 260, barrels: 260, hollyhock: 280, hay: 280, stall: 340 }],
+      // prettier-ignore
+      tree: [3, 3, { puffA: 360, puffB: 360, puffC: 220, poplar: 340, apples: 320, bush: 240, oak: 420, appleTrunk: 380, grass: 240 }],
+      boo: BOO,
+    },
+    sky: SKY,
+    heights: HEIGHTS,
+  },
+  cyberpunk: {
+    walls: WALLS,
+    sheets: {
+      // prettier-ignore
+      face: [3, 3, { blinds: 320, neon: 290, port: 290, door: 360, cooler: 320, wide: 400, strip: 260, shut: 280, plants: 290 }],
+      // prettier-ignore
+      prop: [3, 3, { lantern: 260, vending: 280, crates: 280, whale: 400, cat: 260, car: 360, mast: 340, dish: 300, cart: 340 }],
+      // prettier-ignore
+      tree: [3, 3, { puffA: 360, puffB: 360, puffC: 220, palm: 360, cables: 260, bush: 240, trunk: 420, palmTrunk: 300, planter: 220 }],
+      boo: BOO,
+    },
+    alpha: { whale: '30%,90%', lantern: '20%,97%' },
+    shift: { booLamp: [0, 20], booCalm: [-30, 0], booRain: [0, 85], booMask: [-90, 0], palmTrunk: [-70, 0] },
+    sky: SKY,
+    heights: HEIGHTS,
+  },
   japan: {
     walls: [
       ['matA', 0, 0, 6, 0.92],
@@ -85,8 +154,9 @@ const squares = world.walls.map(([sheet, column, row, inset, light], index) => {
 magick(...squares, '-append', '-quality', '86', `${out}/walls.jpg`);
 
 function cut(picture, sheet, crop, size) {
+  // A picture of light has a large soft edge, which the chip would cut at a visible line.
   const file = join(work, `${picture}.png`);
-  const alpha = ['-channel', 'A', '-level', '5%,97%', '+channel'];
+  const alpha = ['-channel', 'A', '-level', world.alpha?.[picture] ?? '5%,97%', '+channel'];
   magick(
     join(root, name, `${sheet}.png`),
     '-crop',

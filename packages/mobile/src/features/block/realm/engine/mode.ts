@@ -14,4 +14,6 @@ export const MODE = {
   /** A picture that goes up and down in the air. */
   float: 8,
   leaf: 9,
+  /** A flat part that turns around its point, such as the sails of a mill. `sway`: how fast. */
+  spin: 10,
 } as const;

@@ -24,6 +24,8 @@ export interface Surroundings {
 export interface Realm {
   day: Day;
   seasons: Record<Season, { snow: number; air: { kind: number; count: number } }>;
+  /** See `Frame` in `painter.ts`. */
+  warmth: number;
   behindOf(view: View, mood: Mood): Card[];
   inFrontOf(view: View, mood: Mood): Card[];
   pieceMesh(body: Body, around: Surroundings, plan: Plan, season: Season): Mesh;

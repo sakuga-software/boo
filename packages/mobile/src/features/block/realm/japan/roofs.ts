@@ -1,13 +1,11 @@
 import type { Color } from '../../skins';
+import type { Beside } from '../engine/house';
 import { MODE } from '../engine/mode';
 import type { Vector } from '../engine/painter';
 import { corners, LAYER, mix, mul, WHITE, type P3, type Uv } from '../engine/pen';
 import type { Face } from '../../world/mark';
 import { onFace, WALL, type Box } from '../engine/walls';
 import { GOLD, PAPER, SLATE, type JapanPen } from './look';
-
-/** What is beside the end of a wall: nothing, a wall in front, the same piece, or another piece. */
-export type Beside = 'out' | 'in' | 'own' | 'other';
 
 interface RoofLook {
   tile: Color;

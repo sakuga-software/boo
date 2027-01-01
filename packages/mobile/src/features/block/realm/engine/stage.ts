@@ -193,6 +193,7 @@ export function createRealmStage(gl: WebGL2RenderingContext, realm: Realm) {
         detail,
         mood,
         snow,
+        warmth: realm.warmth,
         air,
         time,
         parts,

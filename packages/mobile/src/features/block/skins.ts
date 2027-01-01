@@ -1,6 +1,8 @@
 /** The styles of the block. They change no piece: only what is on the cubes and around them. */
 export const SKINS = ['plain', 'haunted', 'medieval', 'japan', 'cyberpunk'] as const;
 export type Skin = (typeof SKINS)[number];
+/** The styles that are a painted world. */
+export type World = Exclude<Skin, 'plain'>;
 
 export type Color = readonly [r: number, g: number, b: number];
 

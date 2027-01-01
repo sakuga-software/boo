@@ -52,7 +52,7 @@ export interface Mood {
 }
 
 /** What falls or flies in the air. */
-export const AIR = { petals: 0, fireflies: 1, leaves: 2, snow: 3 } as const;
+export const AIR = { petals: 0, fireflies: 1, leaves: 2, snow: 3, rain: 4 } as const;
 
 /** A picture of the sky, in points on the screen. */
 export interface Card {
@@ -81,6 +81,8 @@ export interface Frame {
   /** The part of these pixels that the world has before the last pass, from 0 to 1: less is faster, and less sharp. */
   detail: number;
   mood: Mood;
+  /** How much the lights of the windows go to orange. 0: each light keeps its color, such as a neon. */
+  warmth: number;
   snow: number;
   air: { kind: number; count: number };
   /** In seconds. */
@@ -454,6 +456,7 @@ export function createPainter(gl: WebGL2RenderingContext) {
         program.vector('uTop', ...mood.top);
         program.number('uNight', mood.night);
         program.number('uSnow', frame.snow);
+        program.number('uWarm', frame.warmth);
         program.number('uBase', frame.base);
       };
       const isFull = ({ alpha }: Part) => alpha > 0.99;
