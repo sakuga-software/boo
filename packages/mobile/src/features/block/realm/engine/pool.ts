@@ -26,6 +26,7 @@ const isSame = (a: Part, b: Part): boolean =>
   a === b ||
   (a.drop === b.drop &&
     a.push[0] === b.push[0] &&
+    a.push[1] === b.push[1] &&
     a.push[2] === b.push[2] &&
     a.alpha === b.alpha &&
     a.light === b.light &&
