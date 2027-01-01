@@ -160,7 +160,13 @@ export function plate<Name extends string>(
   name: Name,
   [x, y, z]: P3,
   height: number,
-  { isAlongX, end, glow, phase = 0 }: { isAlongX: boolean; end: 1 | -1; glow: number; phase?: number },
+  {
+    isAlongX,
+    end,
+    glow,
+    phase = 0,
+    tint = [1, 1, 1],
+  }: { isAlongX: boolean; end: 1 | -1; glow: number; phase?: number; tint?: Color },
 ): void {
   const half = (height * pen.ratioOf(name)) / 2;
   const at = (right: number, up: number): P3 =>
@@ -168,7 +174,7 @@ export function plate<Name extends string>(
       ? [x + end * 0.01, y + (up - 0.5) * height, z - end * right * half]
       : [x + end * right * half, y + (up - 0.5) * height, z + end * 0.01];
   pen.poly([at(-1, 0), at(1, 0), at(1, 1), at(-1, 1)], {
-    color: [1, 1, 1],
+    color: tint,
     layer: LAYER.picture,
     uv: pen.uvOf(name),
     normal: isAlongX ? [end, 0, 0] : [0, 0, end],

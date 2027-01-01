@@ -2,25 +2,26 @@ import type { Plan } from '../../world/city';
 import { noise } from '../../world/shape';
 import { drawIsland, heightAt, islandOf, radians, type Island } from '../engine/island';
 import { MODE } from '../engine/mode';
-import { LAYER, mul, Pen, type P3 } from '../engine/pen';
-import { leafyTree } from '../engine/plants';
+import { LAYER, Pen, type P3 } from '../engine/pen';
 import { lampLine, rail } from '../engine/props';
 import type { Mesh } from '../engine/vertex';
 import { bridge, distance, water } from '../engine/water';
-import { atlas, CANDLE, IRON, WOOD, type HauntedPen, type Leaves, type Sprite } from './look';
+import { atlas, CANDLE, IRON, type HauntedPen, type Leaves, type Sprite } from './look';
 
 // The garden of the manor: a green pond, graves, dead trees, a broken fence, and a fog that never leaves.
 
 const POND = 62;
 const GATE = 20;
-const TREES: readonly (readonly [degrees: number, gap: number, height: number, kind: 'dead' | 'leafy'])[] = [
-  [132, 1.95, 2.6, 'dead'],
-  [-38, 1.9, 2.5, 'leafy'],
-  [222, 1.95, 2.7, 'dead'],
-  [98, 1.7, 1.6, 'leafy'],
-  [-88, 1.4, 2.3, 'dead'],
-  [176, 1.4, 2.1, 'leafy'],
-  [-6, 2, 1.4, 'dead'],
+const TREES: readonly (readonly [degrees: number, gap: number, height: number])[] = [
+  [132, 1.95, 2.7],
+  [-38, 1.9, 2.6],
+  [222, 1.95, 2.8],
+  [98, 1.7, 1.8],
+  [-88, 1.4, 2.4],
+  [176, 1.4, 2.3],
+  [-6, 2, 1.6],
+  [154, 1.8, 2],
+  [-64, 1.9, 2.1],
 ];
 const OBJECTS: readonly (readonly [name: Sprite, degrees: number, gap: number, height: number, glow?: number])[] = [
   ['graves', 112, 0.9, 0.7],
@@ -61,28 +62,17 @@ export function gardenMesh(plan: Plan, leaves: Leaves): Mesh {
   const pen = new Pen(atlas.pictures);
   const island = islandOf(plan);
   const { seed, n, spot } = island;
-  drawIsland(pen, island, { stone: [1.9, 1.8, 2], ground: mul(leaves.grass, 1.7), rock: [1.7, 1.6, 1.85] });
+  drawIsland(pen, island, { stone: [1.15, 1.1, 1.25], ground: leaves.ground, rock: [1.05, 1, 1.15] });
   const pond = spot(POND, 0.95);
   const gate = spot(GATE, 1.25);
-  const stream = water(pen, island, pond, { color: [0.62, 1.35, 0.6], glow: 0.55, stone: [1.7, 1.7, 1.8] });
-  bridge(pen, stream, { floor: [1.3, 1.1, 1.1], rail: WOOD });
+  const stream = water(pen, island, pond, { color: [0.7, 1.7, 0.45], glow: 0.9, stone: [1, 1, 1.1] });
+  bridge(pen, stream, { floor: [0.8, 0.75, 0.85], rail: IRON });
   ironGate(pen, gate);
 
-  TREES.forEach(([degrees, gap, height, kind], index) => {
+  TREES.forEach(([degrees, gap, height], index) => {
     const place = spot(degrees + (noise(seed, index, 96) - 0.5) * 8, gap);
     const high = Math.min(height * (0.85 + n * 0.03), heightAt(island, place));
-    if (kind === 'dead' || leaves.isBare)
-      return pen.card(index % 2 ? 'deadA' : 'deadB', place, high * 1.05, { sway: 0.012, phase: index });
-    leafyTree(pen, place, high, seed + index * 7, {
-      trunk: 'deadA',
-      trunkHeight: 0.9,
-      leaves: ['puffA', 'puffB'],
-      colors: leaves.colors,
-      count: 11,
-      wide: 0.44,
-      high: 0.72,
-      size: 0.4,
-    });
+    pen.card(index % 2 ? 'deadA' : 'deadB', place, high * 1.08, { sway: 0.012, phase: index, tint: [0.55, 0.52, 0.6] });
   });
   for (const [name, degrees, gap, height, glow = 0] of OBJECTS) {
     const [x, y, z] = spot(degrees, gap);
@@ -100,9 +90,8 @@ export function gardenMesh(plan: Plan, leaves: Leaves): Mesh {
     const place = spot(noise(seed, index, 97) * 360, 0.35 + noise(seed, index, 98) * 1.6);
     if (distance(place, pond) < 1.3 || distance(place, gate) < 0.8) continue;
     const size = noise(index, 99);
-    if (index % 3 === 0)
-      pen.card('bramble', place, 0.36 + size * 0.16, { tint: mul(leaves.colors[0], 0.9), sway: 0.01 });
-    else pen.card('grass', place, 0.3 + size * 0.12, { sway: 0.05, phase: index, tint: mul(leaves.grass, 0.8) });
+    if (index % 2 === 0) pen.card('bramble', place, 0.38 + size * 0.2, { tint: [0.3, 0.26, 0.34], sway: 0.01 });
+    else pen.card('grass', place, 0.3 + size * 0.12, { sway: 0.05, phase: index, tint: [0.62, 0.6, 0.5] });
   }
   for (const line of LINES)
     lampLine(pen, island, line, { post: IRON, rope: IRON, tint: [1, 0.86, 0.62], light: CANDLE, size: 0.3 });
@@ -110,7 +99,7 @@ export function gardenMesh(plan: Plan, leaves: Leaves): Mesh {
   // The fog goes around the graves.
   for (let index = 0; index < 16; index++) {
     const [x, y, z] = spot(index * 23 + noise(index, 90) * 12, 0.6 + noise(index, 91) * 1.5);
-    pen.steam([x, y + 0.05, z], 0.85, 0.34, index / 16 + noise(index, 89), 0.045, [0.72, 0.86, 0.8]);
+    pen.steam([x, y + 0.05, z], 0.85, 0.34, index / 16 + noise(index, 89), 0.045, [0.62, 0.92, 0.6]);
   }
   for (const [degrees, gap] of [
     [150, 1.6],
@@ -147,7 +136,7 @@ function ironGate(pen: HauntedPen, [x, y, z]: P3): void {
       'b',
       1.1,
     );
-    pen.box([x - 0.17, y + 1.02, z + side - 0.17], [x + 0.17, y + 1.1, z + side + 0.17], [2, 1.9, 2], LAYER.stone);
+    pen.box([x - 0.17, y + 1.02, z + side - 0.17], [x + 0.17, y + 1.1, z + side + 0.17], [1.35, 1.3, 1.4], LAYER.stone);
     pen.card('pumpkins', at(side, 1.1), 0.34, { glow: 0.4, phase: side });
     pen.halo(at(side, 1.26), 0.7, CANDLE, 0.5, side);
   }
