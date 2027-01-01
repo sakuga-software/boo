@@ -19,9 +19,12 @@ import { keptMerges, mergedOn } from './merged';
 import { useAway } from './use-away';
 import { useMemory } from './use-memory';
 import { useMerged } from './use-merged';
+import { useSkin } from './use-skin';
+import type { Skin } from './skins';
 import { itemsOf } from './world';
 
 const FEW_ROWS = 3;
+const SKIN_NAMES: Record<Skin, string> = { plain: 'Cubes', town: 'Town', castle: 'Castle', concrete: 'Concrete' };
 const pieces = (count: number, one: string, more: string) => `${count} ${count === 1 ? one : more}`;
 
 /** The home of the app: the block of all the pull requests, then the ones that wait for the person. */
@@ -41,6 +44,7 @@ function Block({ view }: { view: Extract<ListView, { at: Date }> }) {
   const [arrangement, setArrangement] = useState(0);
   // The date is enough for the merges: each tick of `now` must not make a new list.
   const today = dateOf(now);
+  const { skin, next: nextSkin } = useSkin();
   const memory = useMemory();
   const { merges, ready, complete } = useMerged(reports, today, memory.saved?.pieces);
   const hasList = memory.loaded && ready;
@@ -130,22 +134,37 @@ function Block({ view }: { view: Extract<ListView, { at: Date }> }) {
             onOpen={openKey}
             onHold={setHeld}
             arrangement={arrangement}
+            skin={skin}
             label={`A block of ${pieces(items.filter(({ ghost }) => !ghost).length, 'piece', 'pieces')}, one for each pull request. ${waiting.length} stick out. The List tab has each of them.`}
           />
         ) : (
           <View style={{ height }} />
         )}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Arrange the block again"
-          onPress={() => setArrangement(arrangement + 1)}
-          style={({ pressed }) => [styles.arrange, pressed && styles.pressed]}
-        >
-          <Icon name="shuffle" size={18} color={palette.muted} strokeWidth={2} />
-          <Label weight={600} size={13} color={palette.text2}>
-            Arrange
-          </Label>
-        </Pressable>
+        <View style={styles.tools}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Arrange the block again"
+            onPress={() => setArrangement(arrangement + 1)}
+            style={({ pressed }) => [styles.tool, pressed && styles.pressed]}
+          >
+            <Icon name="shuffle" size={18} color={palette.muted} strokeWidth={2} />
+            <Label weight={600} size={13} color={palette.text2}>
+              Arrange
+            </Label>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Style of the block: ${SKIN_NAMES[skin]}`}
+            accessibilityHint="Shows the next style"
+            onPress={nextSkin}
+            style={({ pressed }) => [styles.tool, pressed && styles.pressed]}
+          >
+            <Icon name="brush" size={18} color={palette.muted} strokeWidth={2} />
+            <Label weight={600} size={13} color={palette.text2}>
+              {SKIN_NAMES[skin]}
+            </Label>
+          </Pressable>
+        </View>
         {drafts > 0 ? (
           <Pressable
             accessibilityRole="switch"
@@ -227,16 +246,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  arrange: {
-    position: 'absolute',
-    left: 12,
-    bottom: 0,
-    height: 44,
-    paddingHorizontal: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
+  tools: { position: 'absolute', left: 12, bottom: 0, flexDirection: 'row' },
+  tool: { height: 44, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center', gap: 6 },
   swatch: { width: 11, height: 11, borderRadius: 3 },
   rows: { paddingHorizontal: 16 },
   calm: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 14 },

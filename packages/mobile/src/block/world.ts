@@ -1,6 +1,7 @@
 import type { PullRequestReport } from '@sakuga-software/boo-core/report';
 import { groupOf } from '../pulls/triage';
 import { reportKey } from '../pulls/view';
+import { PITCH, Plan, YAW } from './city';
 import {
   cellSize,
   exitsOf,
@@ -8,17 +9,15 @@ import {
   fallOf,
   fullnessOf,
   groundOf,
+  isOnGround,
   MAX_GROUND,
-  PITCH,
   placeOf,
   screenSize,
-  sidesOf,
   SLIM,
-  YAW,
   type Place,
   type Side,
 } from './layout';
-import { cubesOf, familyOf, type Cell, type Family } from './shape';
+import { cubesOf, familyOf, keyOf, type Cell, type Family } from './shape';
 
 export const KINDS = ['needs', 'ready', 'progress', 'draft', 'merged'] as const;
 export type Kind = (typeof KINDS)[number];
@@ -109,7 +108,7 @@ export interface Camera {
 
 export interface World {
   screen: { width: number; height: number };
-  n: number;
+  plan: Plan;
   bodies: Body[];
   /** How many times the person arranged the block: each time gives other places. */
   arrangement: number;
@@ -129,10 +128,10 @@ const weightOf = ({ kind }: Item) => ({ needs: 5, ready: 1, progress: 0, draft: 
 const staying = (world: World) => world.bodies.filter((body) => !body.leaves);
 const groundFor = (items: readonly Item[]) => groundOf(items.map(({ lines }) => cubesOf(lines)));
 
-function cameraOf({ n, screen, bodies }: Pick<World, 'n' | 'screen' | 'bodies'>): Camera {
+function cameraOf({ plan, screen, bodies }: Pick<World, 'plan' | 'screen' | 'bodies'>): Camera {
   const extent = extentOf(
     bodies.filter((body) => !body.leaves),
-    n,
+    plan.n,
   );
   const size = cellSize(extent, screen);
   // The base stays on the same line of the screen: the block grows up.
@@ -141,10 +140,10 @@ function cameraOf({ n, screen, bodies }: Pick<World, 'n' | 'screen' | 'bodies'>)
   return { yaw: YAW, pitch: PITCH, size, y, middle };
 }
 
-const bodyOf = (item: Item, place: Place, n: number): Body => ({
+const bodyOf = (item: Item, place: Place, plan: Plan): Body => ({
   ...item,
   ...place,
-  ...exitsOf(place, n),
+  ...exitsOf(place, plan),
   out: OUT[item.kind],
   outSpeed: 0,
   drop: 0,
@@ -157,7 +156,7 @@ const bodyOf = (item: Item, place: Place, n: number): Body => ({
   leaves: false,
 });
 
-const placeFor = (item: Item, bodies: readonly Body[], n: number, arrangement: number, isTop = false) =>
+const placeFor = (item: Item, bodies: readonly Body[], plan: Plan, arrangement: number, isTop = false) =>
   placeOf(
     {
       family: item.family,
@@ -167,37 +166,38 @@ const placeFor = (item: Item, bodies: readonly Body[], n: number, arrangement: n
       isTop,
     },
     bodies,
-    n,
+    plan,
   );
 
-function build(items: readonly Item[], arrangement: number) {
-  const n = groundFor(items);
+const planFor = (items: readonly Item[], arrangement: number) => new Plan(groundFor(items), arrangement);
+
+function build(items: readonly Item[], plan: Plan, arrangement: number): Body[] {
   const bodies: Body[] = [];
   items.forEach((item, index) => {
     const isTop = index >= items.length * 0.75;
-    bodies.push(bodyOf(item, placeFor(item, bodies, n, arrangement, isTop), n));
+    bodies.push(bodyOf(item, placeFor(item, bodies, plan, arrangement, isTop), plan));
   });
-  return { n, bodies };
+  return bodies;
 }
 
 export function createWorld(items: readonly Item[], screen: World['screen']): World {
-  const { n, bodies } = build(items, 0);
-  return start(bodies, n, 0, screen);
+  const plan = planFor(items, 0);
+  return start(build(items, plan, 0), plan, 0, screen);
 }
 
 /** A block from pieces that have their places. */
-export const worldOf = (pieces: readonly (Item & Place)[], n: number, arrangement: number, screen: World['screen']) =>
+export const worldOf = (pieces: readonly (Item & Place)[], plan: Plan, arrangement: number, screen: World['screen']) =>
   start(
-    pieces.map((piece) => bodyOf(piece, piece, n)),
-    n,
+    pieces.map((piece) => bodyOf(piece, piece, plan)),
+    plan,
     arrangement,
     screen,
   );
 
-function start(bodies: Body[], n: number, arrangement: number, screen: World['screen']): World {
-  const camera = cameraOf({ n, bodies, screen });
-  camera.yaw = YAW + bestFace(bodies, n) * QUARTER;
-  return { screen, n, bodies, arrangement, camera, aim: { ...camera }, dip: 0, dipSpeed: 0 };
+function start(bodies: Body[], plan: Plan, arrangement: number, screen: World['screen']): World {
+  const camera = cameraOf({ plan, bodies, screen });
+  camera.yaw = YAW + bestFace(bodies, plan) * QUARTER;
+  return { screen, plan, bodies, arrangement, camera, aim: { ...camera }, dip: 0, dipSpeed: 0 };
 }
 
 /** The same block on a screen of another size, such as after a turn of the phone. */
@@ -211,33 +211,26 @@ export function resizeWorld(world: World, screen: World['screen']): void {
 const QUARTER = Math.PI / 2;
 const faceOf = (yaw: number) => ((Math.round((yaw - YAW) / QUARTER) % 4) + 4) % 4;
 
-/** The sides that each face shows, as `axis` and `end`. */
-const FACES = [
-  ['2:1', '0:1'],
-  ['0:1', '2:-1'],
-  ['2:-1', '0:-1'],
-  ['0:-1', '2:1'],
-];
+const FACES = [0, 1, 2, 3];
 
-const showsFrom = (place: Place, n: number, face: number) =>
-  sidesOf(place, n).some(({ axis, end }) => FACES[face]!.includes(`${axis}:${end}`));
+const showsFrom = ({ cells }: Place, plan: Plan, face: number) => cells.some((cell) => plan.isSeen(...cell, face));
 
 /** The face with the most pieces that wait for the person. */
-function bestFace(bodies: readonly Body[], n: number): number {
-  const scores = FACES.map((_, face) =>
-    bodies.reduce((sum, body) => sum + (weightOf(body) > 0 && showsFrom(body, n, face) ? weightOf(body) : 0), 0),
+function bestFace(bodies: readonly Body[], plan: Plan): number {
+  const scores = FACES.map((face) =>
+    bodies.reduce((sum, body) => sum + (weightOf(body) > 0 && showsFrom(body, plan, face) ? weightOf(body) : 0), 0),
   );
   return scores.indexOf(Math.max(...scores));
 }
 
 /** The camera goes to the face where the most pieces wait for the person. */
 export function faceWorld(world: World): void {
-  turnTo(world, bestFace(staying(world), world.n));
+  turnTo(world, bestFace(staying(world), world.plan));
 }
 
-/** Shows the two sides that are behind. */
+/** Turns to the face that shows the most of the pieces that are behind and that wait for the person. */
 export function turnBehind(world: World): void {
-  turnTo(world, (faceOf(world.aim.yaw) + 2) % 4);
+  turnTo(world, bestFace(waitingBehind(world), world.plan));
 }
 
 /** Turns to a face by the shortest way. */
@@ -247,10 +240,10 @@ function turnTo(world: World, face: number): void {
   world.aim.pitch = PITCH;
 }
 
-/** The pieces that wait for the person on the two sides behind. */
+/** The pieces that wait for the person and that this face does not show. */
 export function waitingBehind(world: World): Body[] {
   const face = faceOf(world.aim.yaw);
-  return staying(world).filter((body) => weightOf(body) > 0 && !showsFrom(body, world.n, face));
+  return staying(world).filter((body) => weightOf(body) > 0 && !showsFrom(body, world.plan, face));
 }
 
 /** Puts a piece above the screen: it falls to its place after `wait` seconds. */
@@ -266,15 +259,25 @@ function lift(world: World, body: Body, wait: number): void {
 function settle(world: World): void {
   const bodies = staying(world);
   const low = (body: Body) => Math.min(...body.cells.map((cell) => cell[1]));
-  for (const body of [...bodies].sort((a, b) => low(a) - low(b))) {
-    const others = bodies.filter((other) => other !== body);
-    const count = fallOf(body, others);
-    if (count === 0) continue;
-    body.cells = body.cells.map(([x, y, z]): Cell => [x, y - count, z]);
-    Object.assign(body, exitsOf(body, world.n));
-    if (body.drop === 0) body.from = 0;
-    body.drop += count;
+  // A piece can lose what holds it beside when its neighbor falls: then it falls too.
+  for (let moves = true; moves;) {
+    moves = false;
+    for (const body of [...bodies].sort((a, b) => low(a) - low(b))) {
+      const others = bodies.filter((other) => other !== body);
+      const count = fallOf(body, others, world.plan);
+      if (count === 0) continue;
+      moves = true;
+      body.cells = body.cells.map(([x, y, z]): Cell => [x, y - count, z]);
+      if (body.drop === 0) body.from = 0;
+      body.drop += count;
+    }
   }
+  const used = new Set(bodies.flatMap(({ cells }) => cells.map((cell) => keyOf(...cell))));
+  for (const body of bodies)
+    Object.assign(
+      body,
+      exitsOf(body, world.plan, (cell) => used.has(keyOf(...cell))),
+    );
 }
 
 function aimAtBlock(world: World): void {
@@ -288,7 +291,7 @@ function aimAtBlock(world: World): void {
  * piece that is not in it stays.
  */
 export function syncWorld(world: World, items: readonly Item[], partial = false): void {
-  if (staying(world).length === 0) world.n = groundFor(items);
+  if (staying(world).length === 0) world.plan = planFor(items, world.arrangement);
   const next = new Map(items.map((item) => [item.key, item]));
   for (const body of staying(world)) {
     const item = next.get(body.key);
@@ -312,7 +315,7 @@ export function syncWorld(world: World, items: readonly Item[], partial = false)
   let count = 0;
   for (const item of items) {
     if (!next.has(item.key)) continue;
-    const body = bodyOf(item, placeFor(item, staying(world), world.n, world.arrangement), world.n);
+    const body = bodyOf(item, placeFor(item, staying(world), world.plan, world.arrangement), world.plan);
     lift(world, body, count++ * 0.13);
     world.bodies.push(body);
   }
@@ -326,14 +329,16 @@ export function syncWorld(world: World, items: readonly Item[], partial = false)
 function tidy(world: World): void {
   const bodies = staying(world);
   if (bodies.length === 0) return;
-  const { height } = extentOf(bodies, world.n);
+  const { n } = world.plan;
+  const floors = bodies.reduce((sum, { cells }) => sum + cells.length, 0) / (n * n);
   // The limits are far apart, so the tower keeps its ground for a long time.
-  const isOut = world.n > MAX_GROUND || height > world.n * SLIM * 1.3 || height < world.n * 1.25;
-  if ((isOut && groundFor(bodies) !== world.n) || fullnessOf(bodies, world.n) < FULL) rebuild(world, bodies);
+  const isOut = n > MAX_GROUND || floors > n * SLIM * 1.2 || floors < n * 0.9;
+  if ((isOut && groundFor(bodies) !== n) || fullnessOf(bodies, world.plan) < FULL || !isOnGround(bodies))
+    rebuild(world, bodies);
 }
 
 /** With less than this part of its sides full, the block is not clean. */
-const FULL = 0.85;
+const FULL = 0.75;
 
 /**
  * Builds the block again, for a person who asks for it: the pieces go, then they fall one after the other in
@@ -346,8 +351,8 @@ export function arrangeWorld(world: World, items: readonly Item[]): void {
 
 function rebuild(world: World, items: readonly Item[]): void {
   for (const body of world.bodies) body.leaves = true;
-  const { n, bodies } = build(items, world.arrangement);
-  world.n = n;
+  world.plan = planFor(items, world.arrangement);
+  const bodies = build(items, world.plan, world.arrangement);
   // About 1.5 s for the whole block, whatever its size.
   const step = Math.min(0.08, 1.5 / Math.max(1, bodies.length));
   world.bodies.push(...bodies);

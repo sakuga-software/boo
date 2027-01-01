@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { report } from '../pulls/report-fixture';
+import { Plan } from './city';
 import { fallOf, fullnessOf, groundOf, placeOf, sidesOf, type Place } from './layout';
 import { pieceAt, sceneOf } from './scene';
 import { cubesOf, FAMILIES, familyOf, keyOf, SIDES, type Cell } from './shape';
+import { SKINS } from './skins';
 import {
+  arrangeWorld,
   createWorld,
-  faceWorld,
   itemsOf,
   stepWorld,
   syncWorld,
@@ -69,7 +71,7 @@ function hidden(world: World, yaws = QUARTERS): string[] {
 }
 
 /** The height of each column, on the sides of the block and in its heart. */
-function heightsOf({ bodies, n }: World): { sides: number[]; heart: number[] } {
+function heightsOf({ bodies, plan: { n } }: World): { sides: number[]; heart: number[] } {
   const tops = Array<number>(n * n).fill(0);
   for (const { cells } of bodies) for (const [x, y, z] of cells) tops[x * n + z] = Math.max(tops[x * n + z]!, y + 1);
   const isSide = (_: number, at: number) => [0, n - 1].includes(Math.floor(at / n)) || [0, n - 1].includes(at % n);
@@ -145,19 +147,86 @@ test('a turn of the block shows every piece, with no overlap and in the screen, 
   }
 });
 
-test('the block is a full tower: its sides and its heart have the same height, and no side has a hole', () => {
-  for (const count of [20, 36, 64, 100]) {
-    const world = createWorld(items(count), SCREEN);
-    const { sides, heart } = heightsOf(world);
-    const label = `${count} pieces, ground ${world.n}`;
-    assert.equal(fullnessOf(world.bodies, world.n), 1, `${label}: a hole on a side`);
-    assert.ok(Math.abs(mean(sides) - mean(heart)) < 1.2, `${label}: sides ${mean(sides)}, heart ${mean(heart)}`);
-    assert.ok(Math.max(...sides) - Math.min(...sides) <= 4, `${label}: the top is not flat`);
-    assert.ok(mean(sides) / world.n > 1 && mean(sides) / world.n < 3.2, `${label}: height ${mean(sides)}`);
-    // Each of the four sides has its part of the pieces.
-    for (const axis of [0, 2])
-      for (const end of [0, world.n - 1])
-        assert.ok(world.bodies.filter(({ cells }) => cells.some((cell) => cell[axis] === end)).length > count / 8);
+test('the building has no hole to see, a roofline with steps, floors that hang, and pieces on its four sides', () => {
+  let hanging = 0;
+  for (const count of [20, 36, 64, 100])
+    for (let arrangement = 0; arrangement < 8; arrangement++) {
+      const world = createWorld(items(count), SCREEN);
+      for (let index = 0; index < arrangement; index++) arrangeWorld(world, items(count));
+      world.bodies = world.bodies.filter(({ leaves }) => !leaves);
+      const { bodies, plan } = world;
+      const label = `${count} pieces, arrangement ${arrangement}, ground ${plan.n}`;
+      assertNoOverlap(bodies);
+      assert.equal(fullnessOf(bodies, plan), 1, `${label}: a hole on a side`);
+      const { sides, heart } = heightsOf(world);
+      assert.ok(Math.max(...sides) - Math.min(...sides) >= 2, `${label}: the top is flat`);
+      assert.ok(
+        mean(heart) > mean(sides) * 0.75 && mean(heart) < mean(sides) + 5,
+        `${label}: sides ${mean(sides)}, heart ${mean(heart)}`,
+      );
+      const used = new Set(cellsOf(bodies));
+      const hangs = bodies.flatMap(({ cells }) => cells).filter(([x, y, z]) => y > 0 && !used.has(keyOf(x, y - 1, z)));
+      hanging += hangs.length > 0 ? 1 : 0;
+      for (const axis of [0, 2])
+        for (const end of [1, -1])
+          assert.ok(
+            bodies.filter((body) => sidesOf(body, plan).some((side) => side.axis === axis && side.end === end)).length >
+              count / 10,
+            label,
+          );
+    }
+  assert.ok(hanging > 24, `${hanging} buildings of 32 have a floor that hangs`);
+});
+
+test('a turn shows every piece of any arrangement', () => {
+  const world = createWorld(items(50), SCREEN);
+  for (let index = 0; index < 12; index++) {
+    arrangeWorld(world, items(50));
+    rest(world);
+    assert.deepEqual(hidden(world), [], `arrangement ${world.arrangement}`);
+  }
+});
+
+test('the plan is the same for the same arrangement, and no floor of it is empty', () => {
+  for (let seed = 0; seed < 30; seed++)
+    for (const n of [2, 3, 4, 5, 6]) {
+      const [low, high] = [new Plan(n, seed), new Plan(n, seed)];
+      high.has(0, 60, 0);
+      for (let y = 0; y < 40; y++) {
+        let count = 0;
+        for (let x = 0; x < n; x++)
+          for (let z = 0; z < n; z++) {
+            assert.equal(low.has(x, y, z), high.has(x, y, z));
+            if (low.has(x, y, z)) count++;
+          }
+        assert.ok(count >= n * n * 0.6, `${n}, seed ${seed}, floor ${y}: ${count} cells`);
+      }
+    }
+});
+
+test('a skin changes the details only: the places, the colors and the targets stay', () => {
+  const world = createWorld(items(40), SCREEN);
+  const plain = sceneOf(world);
+  const sorted = (scene: typeof plain) => scene.targets.map(({ key, points }) => `${key} ${points.join()}`).sort();
+  for (const skin of SKINS) {
+    const dressed = sceneOf(world, skin);
+    assert.deepEqual(sorted(dressed), sorted(plain), skin);
+    assert.equal(
+      new Set(dressed.shapes.map(({ id }) => id)).size,
+      dressed.shapes.length,
+      `${skin}: two shapes with one id`,
+    );
+    for (const { key, paint, d } of dressed.shapes) {
+      if (paint.type !== 'gap') assert.equal(paint.kind, world.bodies.find((body) => body.key === key)!.kind);
+      assert.ok(!d.includes('NaN'));
+      for (const [, x, y] of d.matchAll(/(-?[\d.]+) (-?[\d.]+)/g))
+        assert.ok(
+          Number(x) > 0 && Number(x) < SCREEN.width && Number(y) > 0 && Number(y) < SCREEN.height,
+          `${skin}: ${x},${y}`,
+        );
+    }
+    if (skin !== 'plain') assert.ok(dressed.shapes.length > plain.shapes.length);
+    assert.ok(sceneOf(world, skin, false).shapes.length <= dressed.shapes.length);
   }
 });
 
@@ -166,13 +235,9 @@ test('a block that grows one by one stays a tower, or grows again as one', () =>
   for (let count = 11; count <= 60; count++) {
     syncWorld(world, items(count));
     rest(world);
-    const { sides, heart } = heightsOf(world);
-    assert.equal(fullnessOf(world.bodies, world.n), 1);
-    assert.ok(mean(sides) <= world.n * 3.4, `${count}: ${mean(sides)} floors on a ground of ${world.n}`);
-    assert.ok(
-      heart.length === 0 || Math.abs(mean(sides) - mean(heart)) < 2,
-      `${count}: ${mean(sides)}, ${mean(heart)}`,
-    );
+    const { sides } = heightsOf(world);
+    assert.equal(fullnessOf(world.bodies, world.plan), 1);
+    assert.ok(mean(sides) <= world.plan.n * 4, `${count}: ${mean(sides)} floors on a ground of ${world.plan.n}`);
   }
   assert.equal(world.bodies.length, 60);
 });
@@ -184,21 +249,24 @@ test('a piece always finds a place where something holds it, on any block', () =
     return state % max;
   };
   for (let round = 0; round < 40; round++) {
-    const n = 2 + random(7);
+    const plan = new Plan(2 + random(7), random(100));
     const places: Place[] = [];
     for (let index = 0; index < 45; index++) {
       const count = 1 + random(12);
       const inFront = random(3) === 0;
-      const place = placeOf({ family: FAMILIES[random(7)]!, count, seed: random(1_000), inFront }, places, n);
+      const place = placeOf({ family: FAMILIES[random(7)]!, count, seed: random(1_000), inFront }, places, plan);
       assert.equal(place.cells.length, count);
-      assert.equal(fallOf(place, places), 0);
-      const ends = sidesOf(place, n).map(({ end }) => end);
-      assert.ok(ends.length > 0 && (!inFront || ends.includes(1)));
+      assert.equal(fallOf(place, places, plan), 0);
       places.push(place);
       if (random(5) === 0) places.splice(random(places.length), 1);
     }
     assertNoOverlap(places);
   }
+});
+
+test('a piece under the ground does not fall for ever', () => {
+  assert.ok(fallOf({ cells: [[0, -2, 0]] }, [], new Plan(4, 0)) <= 0);
+  assert.equal(fallOf({ cells: [[0, 3, 0]] }, [], new Plan(4, 0)), 3);
 });
 
 test('the pieces that wait for the person show first, and the block turns to them', () => {
@@ -214,10 +282,10 @@ test('the pieces that wait for the person show first, and the block turns to the
   // A piece that is only behind now needs the person.
   const calm = items(50).map((one) => ({ ...one, kind: 'progress' as const }));
   const quiet = createWorld(calm, SCREEN);
-  const behind = quiet.bodies.find((body) => {
-    const sides = sidesOf(body, quiet.n);
-    return sides.length === 1 && sides[0]!.end < 0;
-  })!;
+  const front = new Set(hidden(quiet, [0.72]));
+  const behind = quiet.bodies.find(
+    ({ key, cells }) => front.has(key) && !cells.some((cell) => quiet.plan.isSeen(...cell, 0)),
+  )!;
   assert.ok(hidden(quiet, [0.72]).includes(behind.key));
   syncWorld(
     quiet,
@@ -227,20 +295,21 @@ test('the pieces that wait for the person show first, and the block turns to the
   assert.ok(!hidden(quiet, [quiet.camera.yaw]).includes(behind.key));
   assert.deepEqual(waitingBehind(quiet), []);
 
-  turnBehind(quiet);
+  // From the front it does not show: the button turns the block to it.
+  quiet.aim.yaw = 0.72;
   rest(quiet);
   assert.deepEqual(
     waitingBehind(quiet).map(({ key }) => key),
     [behind.key],
   );
-  faceWorld(quiet);
+  turnBehind(quiet);
   rest(quiet);
   assert.deepEqual(waitingBehind(quiet), []);
 });
 
 test('new pull requests fall on the block, and hide or move no older one', () => {
   const world = createWorld(items(24), SCREEN);
-  const { n } = world;
+  const { n } = world.plan;
   for (const count of [25, 28, 31]) {
     const before = new Map(world.bodies.map(({ key, cells }) => [key, cells]));
     syncWorld(world, items(count));
@@ -249,7 +318,7 @@ test('new pull requests fall on the block, and hide or move no older one', () =>
     for (const [key, cells] of before) assert.deepEqual(world.bodies.find((body) => body.key === key)!.cells, cells);
     assertNoOverlap(world.bodies);
     assert.deepEqual(hidden(world), []);
-    assert.equal(world.n, n);
+    assert.equal(world.plan.n, n);
   }
 });
 
@@ -266,6 +335,7 @@ test('when pieces leave, the pieces above them fall, every piece still shows, an
       fallOf(
         body,
         world.bodies.filter((other) => other !== body),
+        world.plan,
       ),
       0,
     );
@@ -312,11 +382,11 @@ test('a list that was empty, or that grows a lot, gets a ground of the right siz
   const world = createWorld([], SCREEN);
   syncWorld(world, items(60));
   rest(world);
-  assert.equal(world.n, createWorld(items(60), SCREEN).n);
+  assert.equal(world.plan.n, createWorld(items(60), SCREEN).plan.n);
   const small = createWorld(items(2), SCREEN);
-  const { n } = small;
+  const { n } = small.plan;
   syncWorld(small, items(200));
-  assert.ok(small.n > n);
+  assert.ok(small.plan.n > n);
   assert.equal(new Set(small.bodies.map(({ key }) => key)).size, 200);
 });
 
@@ -391,7 +461,7 @@ test('the ground is larger for more pieces, up to 6 cells on a side, then the bl
   const grounds = [2, 8, 20, 36, 64, 120, 400].map((count) => groundOf(Array<number>(count).fill(5)));
   assert.deepEqual(grounds, [2, 3, 4, 5, 6, 6, 6]);
   const [some, many] = [createWorld(items(70), SCREEN), createWorld(items(120), SCREEN)];
-  assert.deepEqual([some.n, many.n], [6, 6]);
+  assert.deepEqual([some.plan.n, many.plan.n], [6, 6]);
   assert.ok(mean(heightsOf(many).sides) > mean(heightsOf(some).sides) * 1.4);
 });
 
@@ -401,18 +471,18 @@ test('a block that lost many pieces takes a smaller ground, and stays a tower', 
     syncWorld(world, items(count));
     rest(world);
     const { sides } = heightsOf(world);
-    assert.ok(mean(sides) >= world.n, `${count}: ${mean(sides)} floors on a ground of ${world.n}`);
+    assert.ok(mean(sides) >= world.plan.n, `${count}: ${mean(sides)} floors on a ground of ${world.plan.n}`);
   }
-  assert.ok(world.n < 5);
+  assert.ok(world.plan.n < 5);
 });
 
 test('a block with a ground of more than 6 cells grows again as a tower', () => {
   const world = createWorld(items(70), SCREEN);
-  world.n = 8;
+  world.plan = new Plan(8, 0);
   syncWorld(world, items(70));
   rest(world);
-  assert.equal(world.n, 6);
-  assert.equal(fullnessOf(world.bodies, world.n), 1);
+  assert.equal(world.plan.n, 6);
+  assert.equal(fullnessOf(world.bodies, world.plan), 1);
 });
 
 /** The piece that a ray of the camera meets first at a point of the screen, with no order of drawing. */

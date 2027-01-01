@@ -1,9 +1,10 @@
+import { Plan } from './city';
 import { FAMILIES, type Cell } from './shape';
 import { KINDS, worldOf, type Item, type World } from './world';
 
 /** The block as the person left it. */
 export interface SavedBlock {
-  version: 2;
+  version: 3;
   at: string;
   n: number;
   arrangement: number;
@@ -23,12 +24,19 @@ export function saveBlock(world: World, now: Date): SavedBlock {
       seed,
       cells: [...cells],
     }));
-  return { version: 2, at: now.toISOString(), n: world.n, arrangement: world.arrangement, pieces };
+  return {
+    version: 3,
+    at: now.toISOString(),
+    n: world.plan.n,
+
+    arrangement: world.arrangement,
+    pieces,
+  };
 }
 
 const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0;
 const isCell = (cell: unknown): cell is Cell =>
-  Array.isArray(cell) && cell.length === 3 && cell.every((part) => Number.isInteger(part) && Math.abs(part) < 400);
+  Array.isArray(cell) && cell.length === 3 && cell.every((part) => isCount(part) && part < 400);
 
 function isPiece(piece: SavedBlock['pieces'][number] | null): boolean {
   return (
@@ -50,7 +58,7 @@ export function parseBlock(text: string | undefined): SavedBlock | undefined {
   try {
     const saved = JSON.parse(text) as SavedBlock;
     const good =
-      saved.version === 2 &&
+      saved.version === 3 &&
       !Number.isNaN(Date.parse(saved.at)) &&
       isCount(saved.n) &&
       saved.n > 0 &&
@@ -65,7 +73,7 @@ export function parseBlock(text: string | undefined): SavedBlock | undefined {
 
 /** The block that the person left, on this screen. */
 export const restoreWorld = ({ n, arrangement, pieces }: SavedBlock, screen: World['screen']): World =>
-  worldOf(pieces, n, arrangement, screen);
+  worldOf(pieces, new Plan(n, arrangement), arrangement, screen);
 
 const AWAY_MS = 10 * 60_000;
 

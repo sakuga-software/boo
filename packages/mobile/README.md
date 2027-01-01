@@ -101,23 +101,29 @@ The first tab shows all the pull requests as one block (`src/block`), and the **
 - **The block has a memory** (`memory.ts`). The phone keeps the place of each piece in a file for each login. At the next start,
   the block shows first as the person left it, then what changed comes. After a start or a return to the app, it says so, with a line such as « Since your last visit:
   5 merged, 4 new ».
-- **Arrange** builds the block again, with other shapes at other places. **The eye** makes the drafts almost clear: they
+- **Arrange** builds another building: another plan, other shapes, other places. **The eye** makes the drafts almost clear: they
   keep their places, so nothing moves.
-- **The block is a full tower** (`layout.ts`), with four sides and a top, and it looks finished from each of them. Its ground
-  has 6 × 6 cells at most, and less for a short list: after that, the tower only grows up. No side has a hole. The heart can have some, because nobody sees them.
-- **A piece grows in the block.** It does not come with its shape: it starts from a side, so a turn of the block always
-  shows it, then it grows cube by cube where the block needs it. Of about 70 tries, the block keeps the one that leaves it
-  the most flat and full. Inside, the pieces go over two floors or more, so they lock together. The last ones make a clean top.
+- **The block is a building** (`city.ts`). Its plan says which cells it has, before there is any piece: bands of 2 to 4 floors
+  with each their own ground, so some floors hang over narrow ones, and a roofline with parts of different heights.
+  The ground has 6 × 6 cells at most, and less for a short list: after that, the building only grows up. The plan depends
+  only on the arrangement, never on the count of the pieces, so a new piece changes nothing under it.
+- **A piece grows in the plan** (`layout.ts`). It does not come with its shape: it starts where a ray from the camera can
+  see it from one of the four points of view, so a turn always shows it. Then it grows cube by cube where the plan needs
+  it. Of about 40 tries, the block keeps the best one. No cell that shows is a hole.
+- **The skins** (`skins.ts`) dress the pieces: Cubes (the default, with no detail), Town, Castle and Concrete. They add roofs,
+  windows, trees, and posts under the floors that hang. A draft is a building site. A skin moves nothing and changes no
+  color: the color always tells the state. Lit windows show a pull request with a commit of the last hour, and some
+  others at random. A phone that is too slow draws the windows only when the block stops.
 - **The size and the type.** The count of cubes, from 2 to 12, shows the lines that change. The type of the title gives the way to
   grow (`shape.ts`): a `feat` has arms, a `fix` is long with a bend, a `refactor` or a `perf` turns at each cube, a `chore`, a
   `build` or a `ci` is compact, a `docs` is flat, a `test` goes up and down.
 - **What waits for the person is in front.** A red or a green piece starts from one of the two sides in front. If a piece
-  behind changes to red, the block turns to the face that shows the most of them. « 2 behind » tells that others are on the
-  other sides, and a tap turns the block. 5 seconds after a turn, the block goes back to this face.
+  behind changes to red, the block turns to the face that shows the most of them. « 2 behind » tells that others do not show,
+  and a tap turns the block to them. 5 seconds after a turn, the block goes back to this face.
 - **The block moves little.** An older piece does not move when a new one comes. When a pull request leaves, the
   pieces above it fall. If the tower is too slim or too flat, or if its sides have holes, all the pieces grow again.
-- **The files.** `shape.ts` has the sizes and the types, `layout.ts` the growth and the places, `world.ts` the motion, `scene.ts` the paths to draw.
-  The four are pure and have tests: one compares the drawing with a ray for each point of the screen. `block-view.tsx`
+- **The files.** `shape.ts` has the sizes and the types, `city.ts` the plan, `skins.ts` the details, `layout.ts` the growth and the places, `world.ts` the motion, `scene.ts` the paths to draw.
+  They are pure and have tests: one compares the drawing with a ray for each point of the screen. `block-view.tsx`
   draws the paths with `react-native-svg`, and computes a frame only while something moves. With **Reduce Motion** on
   the phone, nothing falls.
 
