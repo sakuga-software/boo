@@ -55,5 +55,5 @@ function discOf(a: Mood, b: Mood, part: number): Pick<Mood, 'at' | 'size' | 'dis
   const { at, size, disc } = part > 0.5 ? b : a;
   if (a.at.join() === b.at.join()) return { at, size, disc };
   const away = 1 - Math.abs(part * 2 - 1);
-  return { at: [at[0], at[1] + away * (at[1] > 0.4 ? 0.5 : -0.4)], size, disc };
+  return { at: [at[0], at[1] + away * (at[1] > 0.4 ? 0.5 : -0.55)], size, disc };
 }

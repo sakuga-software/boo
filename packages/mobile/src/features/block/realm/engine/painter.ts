@@ -40,7 +40,7 @@ export interface Mood {
   ground: Color;
   disc: Color;
   fog: Color;
-  /** The place of the sun or of the moon, from 0 to 1, from the top left. */
+  /** The place of the sun or of the moon, from 0 to 1, from the top left. The title of the app is over 0.27. */
   at: readonly [x: number, y: number];
   /** The radius of the sun or of the moon, for a screen of a height of 1. */
   size: number;
