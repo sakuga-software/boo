@@ -110,10 +110,11 @@ The first tab shows all the pull requests as one block (`src/block`), and the **
 - **A piece grows in the plan** (`layout.ts`). It does not come with its shape: it starts where a ray from the camera can
   see it from one of the four points of view, so a turn always shows it. Then it grows cube by cube where the plan needs
   it. Of about 40 tries, the block keeps the best one. No cell that shows is a hole.
-- **The skins** (`skins.ts`) dress the pieces: Cubes (the default, with no detail), Town, Castle and Concrete. They add roofs,
-  windows, trees, and posts under the floors that hang. A draft is a building site. A skin moves nothing and changes no
-  color: the color always tells the state. Lit windows show a pull request with a commit of the last hour, and some
-  others at random. A phone that is too slow draws the windows only when the block stops.
+- **The skins** (`skins.ts`, `mesh.ts`) dress the pieces. Cubes is the default, with no detail. Haunted, Medieval, Japan and
+  Cyberpunk have each a picture with their walls, windows and objects, and rules: a roof where nothing is above, a balcony
+  or a window on a free wall, posts under a floor that hangs, trees and lamps on the island. A draft is a building site, and
+  a merged piece has its lights off. A skin moves nothing, and the walls keep the color of the state.
+  [`assets/skins`](assets/skins/README.md) says how to make the pictures.
 - **The size and the type.** The count of cubes, from 2 to 12, shows the lines that change. The type of the title gives the way to
   grow (`shape.ts`): a `feat` has arms, a `fix` is long with a bend, a `refactor` or a `perf` turns at each cube, a `chore`, a
   `build` or a `ci` is compact, a `docs` is flat, a `test` goes up and down.
@@ -122,10 +123,11 @@ The first tab shows all the pull requests as one block (`src/block`), and the **
   and a tap turns the block to them. 5 seconds after a turn, the block goes back to this face.
 - **The block moves little.** An older piece does not move when a new one comes. When a pull request leaves, the
   pieces above it fall. If the tower is too slim or too flat, or if its sides have holes, all the pieces grow again.
-- **The files.** `shape.ts` has the sizes and the types, `city.ts` the plan, `skins.ts` the details, `layout.ts` the growth and the places, `world.ts` the motion, `scene.ts` the paths to draw.
-  They are pure and have tests: one compares the drawing with a ray for each point of the screen. `block-view.tsx`
-  draws the paths with `react-native-svg`, and computes a frame only while something moves. With **Reduce Motion** on
-  the phone, nothing falls.
+- **The files.** `shape.ts` has the sizes and the types, `city.ts` the plan, `layout.ts` the growth and the places, `world.ts` the motion, `mesh.ts` the shapes, `gl.ts` the drawing, `pick.ts` the piece under a finger.
+  They are pure and have tests: one compares the piece under a finger with a ray for each point of the screen.
+  `block-view.tsx` gives the shapes to the graphics chip (`expo-gl`) when the block changes, then only the point of view and
+  the falls. It draws a frame only while something moves. With **Reduce Motion** on the phone, nothing falls. The iOS
+  simulator has no graphics chip for this, so it is slow there: measure the motion on a phone.
 
 ## Read a pull request
 

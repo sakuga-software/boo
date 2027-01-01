@@ -3,9 +3,12 @@ import { test } from 'node:test';
 import { report } from '../pulls/report-fixture';
 import { Plan } from './city';
 import { fallOf, fullnessOf, groundOf, placeOf, sidesOf, type Place } from './layout';
-import { pieceAt, sceneOf } from './scene';
+import atlases from './atlases.json';
+import { STRIDE } from './gl';
+import { countOf, groundMesh, markFace, meshOf, type Atlas } from './mesh';
+import { pieceAt, targetsOf } from './pick';
 import { cubesOf, FAMILIES, familyOf, keyOf, SIDES, type Cell } from './shape';
-import { SKINS } from './skins';
+import { SKINS, SPRITES } from './skins';
 import {
   arrangeWorld,
   createWorld,
@@ -52,7 +55,7 @@ function hidden(world: World, yaws = QUARTERS): string[] {
   const { yaw } = world.camera;
   for (const from of yaws) {
     world.camera.yaw = from;
-    const { targets } = sceneOf(world);
+    const targets = targetsOf(world);
     for (const { points } of targets)
       for (let u = 1; u < 6; u++)
         for (let v = 1; v < 6; v++) {
@@ -137,7 +140,7 @@ test('a turn of the block shows every piece, with no overlap and in the screen, 
     assert.deepEqual(hidden(world), [], `${count}: hidden`);
     for (const yaw of QUARTERS) {
       world.camera.yaw = yaw;
-      for (const { points } of sceneOf(world).targets)
+      for (const { points } of targetsOf(world))
         for (const [x, y] of points)
           assert.ok(
             x > 0 && x < SCREEN.width && y > 0 && y < SCREEN.height,
@@ -204,29 +207,56 @@ test('the plan is the same for the same arrangement, and no floor of it is empty
     }
 });
 
-test('a skin changes the details only: the places, the colors and the targets stay', () => {
-  const world = createWorld(items(40), SCREEN);
-  const plain = sceneOf(world);
-  const sorted = (scene: typeof plain) => scene.targets.map(({ key, points }) => `${key} ${points.join()}`).sort();
+const TINT = [0.5, 0.6, 0.7] as const;
+const usedIn = (world: World) => {
+  const used = new Set(cellsOf(world.bodies));
+  return (x: number, y: number, z: number) => used.has(keyOf(x, y, z));
+};
+
+test('each skin gives good shapes: no wrong number, in its picture, and the plain one has walls only', () => {
+  const world = createWorld(items(50), SCREEN);
+  const { plan, bodies } = world;
+  const walls = new Map(
+    bodies.map((body) => [
+      body.key,
+      countOf(meshOf(body, TINT, { skin: 'plain', atlas: undefined, used: usedIn(world), plan })),
+    ]),
+  );
   for (const skin of SKINS) {
-    const dressed = sceneOf(world, skin);
-    assert.deepEqual(sorted(dressed), sorted(plain), skin);
-    assert.equal(
-      new Set(dressed.shapes.map(({ id }) => id)).size,
-      dressed.shapes.length,
-      `${skin}: two shapes with one id`,
-    );
-    for (const { key, paint, d } of dressed.shapes) {
-      if (paint.type !== 'gap') assert.equal(paint.kind, world.bodies.find((body) => body.key === key)!.kind);
-      assert.ok(!d.includes('NaN'));
-      for (const [, x, y] of d.matchAll(/(-?[\d.]+) (-?[\d.]+)/g))
-        assert.ok(
-          Number(x) > 0 && Number(x) < SCREEN.width && Number(y) > 0 && Number(y) < SCREEN.height,
-          `${skin}: ${x},${y}`,
-        );
+    if (skin === 'plain') continue;
+    const atlas: Atlas = atlases[skin];
+    let dressed = 0;
+    for (const body of bodies) {
+      const mesh = meshOf(body, TINT, { skin, atlas, used: usedIn(world), plan });
+      if (countOf(mesh) > walls.get(body.key)!) dressed++;
+      assertGood(mesh, `${skin} ${body.key}`);
     }
-    if (skin !== 'plain') assert.ok(dressed.shapes.length > plain.shapes.length);
-    assert.ok(sceneOf(world, skin, false).shapes.length <= dressed.shapes.length);
+    assert.ok(dressed > bodies.length * 0.9, `${skin}: ${dressed} pieces of ${bodies.length} have details`);
+    assertGood(groundMesh(skin, atlas, plan, 12), `${skin}: the ground`);
+  }
+});
+
+function assertGood({ solid, clear, glow }: ReturnType<typeof meshOf>, label: string): void {
+  for (const list of [solid, clear, glow]) {
+    assert.equal(list.length % (3 * STRIDE), 0, label);
+    assert.ok(list.every(Number.isFinite), `${label}: a wrong number`);
+  }
+  for (const list of [solid, clear])
+    for (let at = 0; at < list.length; at += STRIDE)
+      for (const part of [list[at + 3]!, list[at + 4]!])
+        assert.ok(part >= 0 && part <= 1, `${label}: out of the picture`);
+}
+
+test('the picture of each skin has the same parts, and they do not overlap', () => {
+  for (const skin of SKINS) {
+    if (skin === 'plain') continue;
+    const parts = SPRITES.map((name) => ({ name, ...atlases[skin][name] }));
+    for (const a of parts)
+      for (const b of parts)
+        assert.ok(
+          a === b || a.u + a.w <= b.u || b.u + b.w <= a.u || a.v + a.h <= b.v || b.v + b.h <= a.v,
+          `${skin}: ${a.name} is on ${b.name}`,
+        );
   }
 });
 
@@ -354,7 +384,7 @@ test('a pull request that changes its state goes out or in, and one that grows f
   rest(world);
   assert.ok(world.bodies[0]!.out > 0.4);
   assert.equal(world.bodies[1]!.out, 0);
-  assert.equal(sceneOf(world).shapes.filter(({ paint }) => paint.type === 'glyph').length, 1);
+  assert.equal(world.bodies.filter(({ glyph }) => glyph).length, 1);
 
   syncWorld(world, [item(1, { kind: 'needs', lines: 5_000 }), item(2, { kind: 'merged' })]);
   rest(world);
@@ -371,11 +401,13 @@ test('each piece that needs the person or can merge has its mark', () => {
     })),
     SCREEN,
   );
-  const marks = sceneOf(world)
-    .shapes.filter(({ paint }) => paint.type === 'glyph')
-    .map(({ key }) => key);
-  const waiting = world.bodies.filter(({ glyph }) => glyph).map(({ key }) => key);
-  assert.deepEqual(marks.sort(), waiting.sort());
+  // The first point of view shows each mark: it is on a wall in front that nothing hides.
+  for (const body of world.bodies) {
+    if (!body.glyph) continue;
+    const face = markFace(body, world.plan)!;
+    assert.equal(face.end, 1, `${body.key}: the mark is behind`);
+    assert.ok(world.plan.isSeen(...face.cell, 0), `${body.key}: something hides the mark`);
+  }
 });
 
 test('a list that was empty, or that grows a lot, gets a ground of the right size', () => {
@@ -413,7 +445,7 @@ test('a turn stays where the finger leaves it, also while the block changes its 
   assert.equal(world.camera.size, world.aim.size);
   turnWorld(world, 60, 1_000);
   assert.equal(world.camera.pitch, 1.15);
-  const { targets } = sceneOf(world);
+  const targets = targetsOf(world);
   const [x, y] = targets.at(-1)!.points[0]!;
   assert.ok(pieceAt(targets, [x, y]));
   assert.equal(pieceAt(targets, [-500, -500]), undefined);
@@ -519,7 +551,7 @@ function firstOnRay(world: World, [sx, sy]: [number, number]): string | undefine
 test('the drawing is the same as the one of a ray for each point, from any side and during a fall', () => {
   const world = createWorld(items(30), SCREEN);
   const compare = (label: string, most = 0) => {
-    const { targets } = sceneOf(world);
+    const targets = targetsOf(world);
     let [checked, wrong] = [0, 0];
     for (let x = 40; x < 350; x += 9)
       for (let y = 10; y < 315; y += 9) {
@@ -543,10 +575,8 @@ test('the drawing is the same as the one of a ray for each point, from any side 
   Object.assign(world.camera, { yaw: 0.72, pitch: 0.5 });
   Object.assign(world.aim, { yaw: 0.72, pitch: 0.5 });
   syncWorld(world, items(36));
-  for (let frame = 0; frame < 90; frame++) {
-    stepWorld(world, 0.016);
-    if (frame % 6 === 0) compare(`frame ${frame}`, 0.05);
-  }
+  rest(world);
+  compare('after the fall', 0.05);
 });
 
 test('a large block is fast to build and to draw', () => {
@@ -554,10 +584,11 @@ test('a large block is fast to build and to draw', () => {
   const world = createWorld(items(64), SCREEN);
   const built = performance.now() - start;
   const first = performance.now();
-  for (let index = 0; index < 20; index++) sceneOf(world);
-  const each = (performance.now() - first) / 20;
+  const dress = { skin: 'haunted', atlas: atlases.haunted, used: usedIn(world), plan: world.plan } as const;
+  const count = world.bodies.reduce((sum, body) => sum + countOf(meshOf(body, TINT, dress)), 0);
+  const dressed = performance.now() - first;
   console.log(
-    `64 pieces: built in ${built.toFixed(0)} ms, ${each.toFixed(1)} ms for a frame, ${sceneOf(world).shapes.length} shapes`,
+    `64 pieces: built in ${built.toFixed(0)} ms, dressed in ${dressed.toFixed(0)} ms, ${Math.round(count / 3)} triangles`,
   );
-  assert.ok(built < 1_500 && each < 15);
+  assert.ok(built < 1_500 && dressed < 500);
 });

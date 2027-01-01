@@ -13,6 +13,7 @@ import type { IconName } from '../ui/icons';
 import { Card, Label } from '../ui/kit';
 import { dateOf } from '../day/day';
 import { useNow } from '../ui/use-now';
+import { PALETTES } from '../ui/theme';
 import { usePalette } from '../ui/use-palette';
 import { BlockView, PIECE_COLORS } from './block-view';
 import { keptMerges, mergedOn } from './merged';
@@ -24,7 +25,13 @@ import type { Skin } from './skins';
 import { itemsOf } from './world';
 
 const FEW_ROWS = 3;
-const SKIN_NAMES: Record<Skin, string> = { plain: 'Cubes', town: 'Town', castle: 'Castle', concrete: 'Concrete' };
+const SKIN_NAMES: Record<Skin, string> = {
+  plain: 'Cubes',
+  haunted: 'Haunted',
+  medieval: 'Medieval',
+  japan: 'Japan',
+  cyberpunk: 'Cyberpunk',
+};
 const pieces = (count: number, one: string, more: string) => `${count} ${count === 1 ? one : more}`;
 
 /** The home of the app: the block of all the pull requests, then the ones that wait for the person. */
@@ -66,7 +73,6 @@ function Block({ view }: { view: Extract<ListView, { at: Date }> }) {
   ];
   const moving = all.filter(({ kind }) => kind === 'progress').length;
   const drafts = all.filter(({ kind }) => kind === 'draft').length;
-  const colors = PIECE_COLORS[palette.scheme];
 
   let headline = 'All is well';
   if (needs.length > 0) headline = pieces(needs.length, 'piece needs you', 'pieces need you');
@@ -87,6 +93,9 @@ function Block({ view }: { view: Extract<ListView, { at: Date }> }) {
     const merge = merges.get(key);
     if (merge) router.push({ pathname: '/day/[date]', params: { date: dateOf(new Date(merge.mergedAt)) } });
   };
+  // The sky of a skin is dark in both schemes.
+  const on = skin === 'plain' ? palette : PALETTES.dark;
+  const chip = skin !== 'plain' && styles.chip;
   const height = Math.max(240, Math.min(420, Math.round(window.height * 0.46)));
 
   return (
@@ -145,10 +154,10 @@ function Block({ view }: { view: Extract<ListView, { at: Date }> }) {
             accessibilityRole="button"
             accessibilityLabel="Arrange the block again"
             onPress={() => setArrangement(arrangement + 1)}
-            style={({ pressed }) => [styles.tool, pressed && styles.pressed]}
+            style={({ pressed }) => [styles.tool, chip, pressed && styles.pressed]}
           >
-            <Icon name="shuffle" size={18} color={palette.muted} strokeWidth={2} />
-            <Label weight={600} size={13} color={palette.text2}>
+            <Icon name="shuffle" size={18} color={on.muted} strokeWidth={2} />
+            <Label weight={600} size={13} color={on.text2}>
               Arrange
             </Label>
           </Pressable>
@@ -157,10 +166,10 @@ function Block({ view }: { view: Extract<ListView, { at: Date }> }) {
             accessibilityLabel={`Style of the block: ${SKIN_NAMES[skin]}`}
             accessibilityHint="Shows the next style"
             onPress={nextSkin}
-            style={({ pressed }) => [styles.tool, pressed && styles.pressed]}
+            style={({ pressed }) => [styles.tool, chip, pressed && styles.pressed]}
           >
-            <Icon name="brush" size={18} color={palette.muted} strokeWidth={2} />
-            <Label weight={600} size={13} color={palette.text2}>
+            <Icon name="brush" size={18} color={on.muted} strokeWidth={2} />
+            <Label weight={600} size={13} color={on.text2}>
               {SKIN_NAMES[skin]}
             </Label>
           </Pressable>
@@ -171,13 +180,13 @@ function Block({ view }: { view: Extract<ListView, { at: Date }> }) {
             accessibilityState={{ checked: showsDrafts }}
             accessibilityLabel={`Show ${pieces(drafts, 'draft', 'drafts')}`}
             onPress={() => setShowsDrafts(!showsDrafts)}
-            style={({ pressed }) => [styles.drafts, pressed && styles.pressed]}
+            style={({ pressed }) => [styles.drafts, chip, pressed && styles.pressed]}
           >
-            <View style={[styles.swatch, { backgroundColor: colors.draft }]} />
-            <Label weight={600} size={13} color={showsDrafts ? palette.text2 : palette.muted}>
+            <View style={[styles.swatch, { backgroundColor: PIECE_COLORS[on.scheme].draft }]} />
+            <Label weight={600} size={13} color={showsDrafts ? on.text2 : on.muted}>
               {pieces(drafts, 'draft', 'drafts')}
             </Label>
-            <Icon name={showsDrafts ? 'eye' : 'eyeOff'} size={17} color={palette.muted} strokeWidth={2} />
+            <Icon name={showsDrafts ? 'eye' : 'eyeOff'} size={17} color={on.muted} strokeWidth={2} />
           </Pressable>
         ) : null}
       </View>
@@ -246,7 +255,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  tools: { position: 'absolute', left: 12, bottom: 0, flexDirection: 'row' },
+  chip: {
+    height: 36,
+    marginBottom: 6,
+    borderRadius: 18,
+    paddingHorizontal: 12,
+    backgroundColor: 'rgba(15,13,20,0.62)',
+  },
+  tools: { position: 'absolute', left: 12, bottom: 0, flexDirection: 'row', gap: 6 },
   tool: { height: 44, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center', gap: 6 },
   swatch: { width: 11, height: 11, borderRadius: 3 },
   rows: { paddingHorizontal: 16 },
