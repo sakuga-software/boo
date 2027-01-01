@@ -128,6 +128,7 @@ The first tab shows all the pull requests as one block (`src/features/block`), a
 - **The styles.** Cubes is the default, with no detail. The four others are painted worlds (`realm`): a haunted manor, a medieval
   town, a Japanese castle and a cyberpunk block, each with real roofs, a garden, shadows, and a sky behind the title. A style
   moves nothing, and the walls keep the color of the state. The sky follows the hour and the season of the phone.
+  In the haunted manor, which is almost black, the state is in the light of the windows and in what flows on the walls.
   A world says the state too: somebody works behind the windows of a pull request in progress, a mark is a lamp in front of the
   roofs, a draft has a scaffold, a merged piece has its lights off, and a merge sends three lamps in the sky. Red is only for
   what waits for the person. A roof that would hide a mark becomes a terrace, and no tree is higher than the base of the walls

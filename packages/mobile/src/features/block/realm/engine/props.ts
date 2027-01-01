@@ -152,6 +152,8 @@ interface Window<Name extends string> {
   isOn: boolean;
   /** The light around it. */
   light: Color;
+  /** It multiplies the picture when the light is on. */
+  tint?: Color;
   /** The color of what is behind it. Undefined: nothing is. */
   frame?: Color;
   hasWorker?: boolean;
@@ -187,7 +189,7 @@ export function window<Name extends string>(
     phase,
     right,
     glow: isOn ? 1 : DIM,
-    tint: isOn ? WHITE : [0.62, 0.64, 0.74],
+    tint: isOn ? (look.tint ?? WHITE) : [0.62, 0.64, 0.74],
     hasWorker: look.hasWorker ?? false,
   });
   if (isOn) pen.halo(onFace(face, right, low + height / 2, 0.14), 0.85, look.light, 0.2, phase);

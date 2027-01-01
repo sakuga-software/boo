@@ -10,7 +10,7 @@ import { behindOf, DAY, inFrontOf, SEASON_LOOKS } from './sky';
 export const haunted: Realm = {
   day: DAY,
   seasons: SEASON_LOOKS,
-  warmth: 0.6,
+  warmth: 0,
   behindOf,
   inFrontOf,
   pieceMesh: (body, around, plan) => houseMesh(craft, body, around, plan),
