@@ -380,9 +380,9 @@ function hologram(pen: CyberPen, [x, y, z]: P3, color: Color, phase: number): vo
     upright: 0.3,
     phase,
     tint: mix(WHITE, color, 0.6),
-    glow: 1,
+    glow: 0.5,
   });
-  pen.halo([x, y + 0.6, z], 1, color, 0.6, phase);
+  pen.halo([x, y + 0.6, z], 0.8, color, 0.28, phase);
 }
 
 /** A place where a car lands, and the car. Boo sleeps on it. */
