@@ -1,13 +1,24 @@
 import { isDevice } from 'expo-device';
 import { GLView, type ExpoWebGLRenderingContext } from 'expo-gl';
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Image, Pressable, StyleSheet, View, type GestureResponderEvent } from 'react-native';
+import {
+  AccessibilityInfo,
+  AppState,
+  Image,
+  Pressable,
+  StyleSheet,
+  View,
+  type GestureResponderEvent,
+} from 'react-native';
 import { Icon } from '../ui/icon';
 import { Label } from '../ui/kit';
 import { PALETTES, type Palette } from '../ui/theme';
 import { createRenderer, type Renderer } from './gl';
 import { pieceAt, targetsOf, type Point } from './pick';
 import { atlasOf, loadAtlas, skyOf } from './skin-files';
+import { loadRealm, realmOf } from './realm/files';
+import { createRealmStage } from './realm/stage';
+import { hourOf, seasonOf } from './realm/weather';
 import { createStage, type Colors } from './stage';
 import {
   arrangeWorld,
@@ -22,6 +33,7 @@ import {
   waitingBehind,
   type Item,
   type Kind,
+  type Room,
   type World,
 } from './world';
 import { restoreWorld, type SavedBlock } from './memory';
@@ -68,15 +80,32 @@ function colorsOf(scheme: 'light' | 'dark'): Colors {
   };
 }
 
-/** The simulator draws with no graphics chip: smooth edges make it 4 times slower. */
+// The simulator draws with no graphics chip. It has no smooth edges there, a painted world is a small picture, and it
+// moves only with the pieces.
 const SAMPLES = isDevice ? 4 : 0;
+const DETAIL = isDevice ? 1 : 0.3;
 
 // A move under this distance is a tap.
 const TAP = 7;
+/** A painted world always moves: the wind, the water, the lamps. While no piece moves, it draws 30 frames in a second. */
+const REST_MS = 1_000 / 30;
+
 interface Engine {
   world?: World;
   frame?: number;
+  /** The time before the next frame of a world where no piece moves. */
+  pause?: ReturnType<typeof setTimeout>;
   last: number;
+  /** In seconds: what moves the air of a painted world. */
+  time: number;
+  now: Date;
+  /** The person can see the block: if not, nothing draws it. */
+  isSeen: boolean;
+  isActive: boolean;
+  /** A piece moved since the last call of `onRest`. */
+  hasMoved: boolean;
+  inset: number;
+  page: Color;
   dragged: boolean;
   /** The phone asks for less motion. */
   calm: boolean;
@@ -88,7 +117,12 @@ interface Engine {
   /** The skin whose picture is in the graphics chip. */
   painted: Skin;
   scheme: Palette['scheme'];
-  chip?: { gl: ExpoWebGLRenderingContext; renderer: Renderer; stage: ReturnType<typeof createStage> };
+  chip?: {
+    gl: ExpoWebGLRenderingContext;
+    renderer: Renderer;
+    stage: ReturnType<typeof createStage>;
+    realm?: { skin: Skin; stage: ReturnType<typeof createRealmStage> };
+  };
   /** The block has the list of now, not the one that the person left. */
   synced: boolean;
   timer?: ReturnType<typeof setTimeout>;
@@ -99,10 +133,56 @@ interface Engine {
 const REPLAY_MS = 700;
 /** A turned block goes back to the face where the most pieces wait for the person. */
 const FACE_MS = 5_000;
+/** The part of a painted world that goes into the color of the page, in points. */
+const FOOT = 46;
+/** What is behind the block before the pictures of a painted world are ready: the title over it is white. */
+const EARLY_SKY = '#1B2547';
+
+function roomOf(skin: Skin): Room {
+  if (skin === 'plain') return 'none';
+  return realmOf(skin) ? 'garden' : 'island';
+}
+
+/** Draws a frame. It returns true while the painted world has something to finish, such as the dust of a fall. */
+function paint(state: Engine, world: World, isStill: boolean): boolean {
+  const { chip, painted, inset } = state;
+  if (!chip) return false;
+  const pixels = { width: chip.gl.drawingBufferWidth, height: chip.gl.drawingBufferHeight };
+  let isBusy = false;
+  if (painted === 'japan') {
+    isBusy =
+      chip.realm?.stage.draw(world, {
+        hour: hourOf(state.now),
+        season: seasonOf(state.now),
+        time: state.time,
+        pixels,
+        detail: DETAIL,
+        inset,
+        page: state.page,
+        foot: FOOT / (world.screen.height + inset),
+        isStill,
+      }) ?? false;
+  } else {
+    const atlas = painted === 'plain' ? undefined : atlasOf(painted);
+    chip.stage.draw(
+      world,
+      painted,
+      atlas,
+      COLORS[painted === 'plain' && inset === 0 ? state.scheme : 'dark'],
+      pixels,
+      inset,
+    );
+  }
+  // `getError` waits for the chip. Without it, a slow chip gets frames faster than it draws them, and the screen is late.
+  chip.gl.getError();
+  chip.gl.endFrameEXP();
+  return isBusy;
+}
 
 /**
  * The block: one piece for each pull request. The finger turns it, and a tap opens the pull request. It
- * draws a frame only while something moves.
+ * draws a frame only while something moves. A painted world always moves, except when the person cannot see it or asks
+ * for less motion.
  */
 export function BlockView({
   items,
@@ -117,6 +197,9 @@ export function BlockView({
   saved,
   partial,
   onRest,
+  now,
+  inset,
+  isSeen,
 }: {
   /** Undefined: the list is not complete yet, and the block waits. */
   items: readonly Item[] | undefined;
@@ -136,12 +219,25 @@ export function BlockView({
   partial: boolean;
   /** The block does not move any more. */
   onRest: (world: World) => void;
+  /** The sky of a painted world follows the hour and the season. */
+  now: Date;
+  /** The part at the top of the view that is behind the title, in points. The building is under it. */
+  inset: number;
+  /** The block is on the screen, and no other screen is over it. */
+  isSeen: boolean;
 }) {
   const [painted, setPainted] = useState<Skin>('plain');
   const [hasChip, setHasChip] = useState(false);
   const [behind, setBehind] = useState(0);
   const engine = useRef<Engine>({
     last: 0,
+    time: 0,
+    now,
+    isSeen,
+    isActive: true,
+    hasMoved: false,
+    inset,
+    page: partsOf(palette.background),
     dragged: false,
     calm: false,
     finger: [0, 0],
@@ -157,33 +253,34 @@ export function BlockView({
   }, [onRest]);
   const [run] = useState(() => () => {
     const state = engine.current;
-    if (state.frame !== undefined || !state.isOpen) return;
-    state.last = performance.now();
-    const step = (now: number) => {
+    if (state.frame !== undefined || !state.isOpen || !state.isActive) return;
+    if (state.pause === undefined) state.last = performance.now();
+    clearTimeout(state.pause);
+    state.pause = undefined;
+    const ask = () => {
+      state.pause = undefined;
+      state.frame = requestAnimationFrame(step);
+    };
+    const step = (at: number) => {
       const { world } = state;
       state.frame = undefined;
       if (!world) return;
-      const dt = Math.min(0.032, Math.max(0.001, (now - state.last) / 1000));
-      state.last = now;
-      const moves = stepWorld(world, dt, state.calm, state.dragged);
-      const isMoving = moves || state.dragged;
-      const { chip, painted: look } = state;
-      if (chip) {
-        const { drawingBufferWidth: wide, drawingBufferHeight: high } = chip.gl;
-        const atlas = look === 'plain' ? undefined : atlasOf(look);
-        chip.stage.draw(world, look, atlas, COLORS[look === 'plain' ? state.scheme : 'dark'], {
-          width: wide,
-          height: high,
-        });
-        // `getError` waits for the chip. Without it, a slow chip gets frames faster than it draws them, and the screen is late.
-        chip.gl.getError();
-        chip.gl.endFrameEXP();
-      }
+      const passed = Math.max(0.001, (at - state.last) / 1000);
+      state.last = at;
+      const moves = stepWorld(world, Math.min(0.032, passed), state.calm, state.dragged) || state.dragged;
+      if (!state.calm) state.time += Math.min(0.1, passed);
+      const isBusy = paint(state, world, !moves);
       setBehind(waitingBehind(world).length);
-      if (isMoving) state.frame = requestAnimationFrame(step);
-      else if (state.synced) state.onRest?.(world);
+      state.hasMoved ||= moves;
+      if (moves || (isBusy && !state.calm)) return ask();
+      if (state.hasMoved && state.synced) {
+        state.hasMoved = false;
+        state.onRest?.(world);
+      }
+      if (isDevice && realmOf(state.painted) && state.isSeen && !state.calm)
+        state.pause = setTimeout(ask, Math.max(0, REST_MS - (performance.now() - at) - 8));
     };
-    state.frame = requestAnimationFrame(step);
+    ask();
   });
 
   useEffect(() => {
@@ -198,10 +295,19 @@ export function BlockView({
     };
     const read = AccessibilityInfo.addEventListener('reduceMotionChanged', setCalm);
     void AccessibilityInfo.isReduceMotionEnabled().then(setCalm, () => {});
+    const change = AppState.addEventListener('change', (next) => {
+      state.isActive = next !== 'background';
+      if (state.isActive) run();
+      else clearTimeout(state.pause);
+      state.pause = undefined;
+    });
     return () => {
       mounted = false;
       state.isOpen = false;
       read.remove();
+      change.remove();
+      clearTimeout(state.pause);
+      state.pause = undefined;
       if (state.frame !== undefined) cancelAnimationFrame(state.frame);
       state.frame = undefined;
       clearTimeout(state.timer);
@@ -216,7 +322,7 @@ export function BlockView({
       if (saved) state.world = restoreWorld(saved, screen);
       else if (items) state.world = createWorld(items, screen);
       else return;
-      if (state.painted !== 'plain') dressWorld(state.world, true);
+      dressWorld(state.world, roomOf(state.painted));
       state.synced = !saved;
       wait = saved ? REPLAY_MS : 0;
     }
@@ -238,25 +344,41 @@ export function BlockView({
 
   useEffect(() => {
     const state = engine.current;
-    state.scheme = palette.scheme;
+    Object.assign(state, { scheme: palette.scheme, page: partsOf(palette.background), now, inset, isSeen });
     run();
-  }, [palette.scheme, run]);
+  }, [palette, now, inset, isSeen, run]);
 
   // The block keeps its look until the picture of the next skin is ready.
   useEffect(() => {
     const state = engine.current;
     state.skin = skin;
     if (!hasChip) return;
-    const show = (source?: Awaited<ReturnType<typeof loadAtlas>>) => {
-      if (state.skin !== skin || !state.chip || !state.isOpen) return;
-      state.chip.renderer.setAtlas(source);
+    const isWanted = () => state.skin === skin && state.chip !== undefined && state.isOpen;
+    const show = () => {
       state.painted = skin;
-      if (state.world) dressWorld(state.world, skin !== 'plain');
+      if (state.world) dressWorld(state.world, roomOf(skin));
       setPainted(skin);
       run();
     };
-    if (skin === 'plain') show();
-    else void loadAtlas(skin).then(show, () => {});
+    const load = async () => {
+      const realm = realmOf(skin);
+      if (realm) {
+        const pictures = await loadRealm(skin);
+        if (!isWanted() || !pictures) return;
+        const chip = state.chip!;
+        if (chip.realm?.skin !== skin) {
+          chip.realm = { skin, stage: createRealmStage(chip.gl, realm) };
+          chip.realm.stage.setPictures(pictures);
+        }
+      } else if (skin !== 'plain' && skin !== 'japan') {
+        const atlas = await loadAtlas(skin);
+        if (!isWanted()) return;
+        state.chip!.renderer.setAtlas(atlas);
+      }
+      if (isWanted()) show();
+    };
+    // Without its picture, the block keeps the look that it has.
+    load().catch(() => {});
   }, [skin, hasChip, run]);
 
   const openChip = (gl: ExpoWebGLRenderingContext) => {
@@ -297,7 +419,7 @@ export function BlockView({
     faceLater();
     if (wasDragged) return;
     const { world } = engine.current;
-    const key = world && pieceAt(targetsOf(world), [nativeEvent.locationX, nativeEvent.locationY]);
+    const key = world && pieceAt(targetsOf(world), [nativeEvent.locationX, nativeEvent.locationY - inset]);
     if (key) onOpen(key);
   };
   const cancel = () => {
@@ -318,12 +440,12 @@ export function BlockView({
 
   const on = painted === 'plain' ? palette : PALETTES.dark;
   return (
-    <View style={{ width, height }}>
+    <View style={[{ width, height: height + inset }, inset > 0 && { backgroundColor: EARLY_SKY }]}>
       <View
         accessible
         accessibilityRole="image"
         accessibilityLabel={label}
-        style={{ width, height }}
+        style={{ width, height: height + inset }}
         onStartShouldSetResponder={() => true}
         onMoveShouldSetResponder={() => true}
         onResponderTerminationRequest={() => false}
@@ -332,7 +454,7 @@ export function BlockView({
         onResponderRelease={end}
         onResponderTerminate={cancel}
       >
-        {painted === 'plain' ? null : (
+        {painted === 'plain' || painted === 'japan' ? null : (
           <Image
             source={skyOf(painted)}
             resizeMode="cover"
@@ -346,7 +468,12 @@ export function BlockView({
           accessibilityRole="button"
           accessibilityLabel={`Turn the block: ${behind} more behind`}
           onPress={showBehind}
-          style={({ pressed }) => [styles.behind, painted !== 'plain' && styles.chip, pressed && styles.pressed]}
+          style={({ pressed }) => [
+            styles.behind,
+            painted !== 'plain' && styles.chip,
+            inset > 0 && { top: inset },
+            pressed && styles.pressed,
+          ]}
         >
           <Icon name="turn" size={16} color={on.accent} strokeWidth={2.2} />
           <Label weight={600} size={13} color={on.accentText}>

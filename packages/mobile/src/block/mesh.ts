@@ -2,7 +2,17 @@ import type { Plan } from './city';
 import { STRIDE, type PieceMesh } from './gl';
 
 import { keyOf, noise, type Cell } from './shape';
-import { LOOKS, SIZES, type Color, type Look, type Roof, type Skin, type Sprite, type Wall } from './skins';
+import {
+  LOOKS,
+  SIZES,
+  type Color,
+  type Look,
+  type Dress,
+  type Roof,
+  type Sprite,
+  type Theme,
+  type Wall,
+} from './skins';
 import type { Body, Glyph, Kind } from './world';
 
 // The shapes that the graphics chip draws: the walls of each piece, then the details of its skin. A piece has its own
@@ -247,15 +257,15 @@ function openness(used: Used, [x, y, z]: Cell, normal: Cell, a: Cell, b: Cell): 
   return [1, 0.86, 0.74, 0.62][count]!;
 }
 
-export interface Dress {
-  skin: Skin;
+export interface Setting {
+  skin: Dress;
   atlas: Atlas | undefined;
   used: Used;
   plan: Plan;
 }
 
 /** The shape of a piece. */
-export function meshOf(body: Body, tint: Color, { skin, atlas, used, plan }: Dress): PieceMesh {
+export function meshOf(body: Body, tint: Color, { skin, atlas, used, plan }: Setting): PieceMesh {
   const look = skin === 'plain' ? undefined : LOOKS[skin];
   const pen = new Pen(look && atlas);
   const own = new Set(body.cells.map((cell) => keyOf(...cell)));
@@ -803,7 +813,7 @@ function drawGlyph(pen: Pen, face: Face, glyph: Glyph, kind: Kind): void {
 }
 
 /** The island under the building, and what is on it. */
-export function groundMesh(skin: Exclude<Skin, 'plain'>, atlas: Atlas, { n, seed }: Plan, height: number): PieceMesh {
+export function groundMesh(skin: Theme, atlas: Atlas, { n, seed }: Plan, height: number): PieceMesh {
   const look = LOOKS[skin];
   const pen = new Pen(atlas);
   const count = 18;

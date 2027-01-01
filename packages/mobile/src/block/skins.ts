@@ -5,7 +5,10 @@ import type { Family } from './shape';
 
 export const SKINS = ['plain', 'haunted', 'medieval', 'japan', 'cyberpunk'] as const;
 export type Skin = (typeof SKINS)[number];
-export type Theme = Exclude<Skin, 'plain'>;
+/** The skins with one picture, and the rules below. Japan has its own world, in `realm`. */
+export type Theme = Exclude<Skin, 'plain' | 'japan'>;
+/** The skins that `mesh.ts` draws. */
+export type Dress = Exclude<Skin, 'japan'>;
 
 /** The parts of the picture of a skin. Each skin has all of them. */
 export const SPRITES = [
@@ -156,51 +159,6 @@ export const LOOKS: Record<Theme, Look> = {
     glow: [1, 0.72, 0.3],
     lamp: [1, 0.6, 0.2],
     isFree: true,
-  },
-  japan: {
-    walls: {
-      branch: 'wallA',
-      hook: 'wallB',
-      twist: 'wallA',
-      brick: 'wallC',
-      comb: 'wallC',
-      free: 'wallB',
-      other: 'wallA',
-    },
-    roofs: {
-      branch: ['hip'],
-      hook: ['gable'],
-      twist: ['hip', 'gable'],
-      brick: ['flat'],
-      slab: ['flat'],
-      comb: ['hip'],
-      other: ['hip', 'flat'],
-    },
-    openings: [
-      'window',
-      'opening',
-      'shutters',
-      'balcony',
-      'double',
-      'window',
-      'round',
-      undefined,
-      'special',
-      undefined,
-    ],
-    objects: ['tree', 'tree', 'group', 'small', 'animal', 'mast', 'flying'],
-    spire: 1.2,
-    gable: 0.5,
-    eaves: 0.24,
-    curved: true,
-    roof: color('#3F4C5E'),
-    ground: color('#7C7768'),
-    rock: color('#6C645C'),
-    trim: color('#5A3B28'),
-    light: [1.05, 0.99, 0.98],
-    glow: [1, 0.76, 0.4],
-    lamp: [1, 0.78, 0.45],
-    isFree: false,
   },
   cyberpunk: {
     walls: { branch: 'wallA', hook: 'wallB', twist: 'wallA', brick: 'wallC', slab: 'wallB', other: 'wallA' },

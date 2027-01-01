@@ -20,7 +20,7 @@ const LIGHT = 0.84;
 const magick = (...args) => execFileSync('magick', args, { encoding: 'utf8' });
 const root = process.argv[2];
 const atlases = {};
-for (const skin of ['haunted', 'medieval', 'japan', 'cyberpunk']) {
+for (const skin of ['haunted', 'medieval', 'cyberpunk']) {
   const work = mkdtempSync(join(tmpdir(), 'skin-'));
   const parts = [];
   const atlas = {};

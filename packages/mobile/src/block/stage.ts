@@ -1,7 +1,7 @@
 import type { Renderer } from './gl';
 import { groundMesh, meshOf, type Atlas } from './mesh';
 import { keyOf } from './shape';
-import type { Color, Skin } from './skins';
+import type { Color, Dress } from './skins';
 import type { Body, Kind, World } from './world';
 
 // Puts the world in the graphics chip. The shapes change only when the block changes, not when it turns or falls.
@@ -13,7 +13,7 @@ export interface Colors extends Record<Kind, Color> {
 const PUSH = [0, 0, 0] as const;
 
 /** What the shape of the whole block depends on. */
-const keyOfWorld = ({ plan, bodies }: World, skin: Skin, hasAtlas: boolean) =>
+const keyOfWorld = ({ plan, bodies }: World, skin: Dress, hasAtlas: boolean) =>
   [
     `${skin} ${hasAtlas} ${plan.n} ${plan.seed}`,
     ...bodies.map(
@@ -33,10 +33,12 @@ export function createStage(renderer: Renderer) {
   return {
     draw(
       world: World,
-      skin: Skin,
+      skin: Dress,
       atlas: Atlas | undefined,
       colors: Colors,
       pixels: { width: number; height: number },
+      /** The part at the top of the view that the building leaves free, in points. */
+      inset = 0,
     ) {
       const { bodies, plan, camera, screen, dip } = world;
       const key = keyOfWorld(world, skin, atlas !== undefined);
@@ -71,7 +73,8 @@ export function createStage(renderer: Renderer) {
       });
       if (hasGround) states.push({ drop: 0, push: PUSH, scale: 1, middle: PUSH, alpha: 1, light: 0 });
       const { yaw, pitch, size, y, middle } = camera;
-      renderer.draw({ ...screen, yaw, pitch, size, y: y + dip, middle, line: colors.line }, states, pixels);
+      const view = { width: screen.width, height: screen.height + inset, yaw, pitch, size, y: y + dip + inset };
+      renderer.draw({ ...view, middle, line: colors.line }, states, pixels);
     },
   };
 }

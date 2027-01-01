@@ -110,11 +110,18 @@ The first tab shows all the pull requests as one block (`src/block`), and the **
 - **A piece grows in the plan** (`layout.ts`). It does not come with its shape: it starts where a ray from the camera can
   see it from one of the four points of view, so a turn always shows it. Then it grows cube by cube where the plan needs
   it. Of about 40 tries, the block keeps the best one. No cell that shows is a hole.
-- **The skins** (`skins.ts`, `mesh.ts`) dress the pieces. Cubes is the default, with no detail. Haunted, Medieval, Japan and
+- **The skins** (`skins.ts`, `mesh.ts`) dress the pieces. Cubes is the default, with no detail. Haunted, Medieval and
   Cyberpunk have each a picture with their walls, windows and objects, and rules: a roof where nothing is above, a balcony
   or a window on a free wall, posts under a floor that hangs, trees and lamps on the island. A draft is a building site, and
   a merged piece has its lights off. A skin moves nothing, and the walls keep the color of the state.
   [`assets/skins`](assets/skins/README.md) says how to make the pictures.
+- **Japan is a painted world** (`realm`), not only a skin: real roofs, a garden, shadows, and a sky behind the title. The sky
+  follows the hour and the season of the phone. The world says the state too: somebody works behind the windows of a pull
+  request in progress, a mark is a lamp in front of the roofs, a draft has a scaffold, a merged piece has its lights off, and
+  a merge sends three lamps in the sky. A roof that would hide a mark becomes a terrace, and no tree is higher than the
+  base of the walls behind it: the tests check both.
+  `painter.ts` and `shaders.ts` draw any world, `pen.ts`, `walls.ts` and `island.ts` make the shapes that the worlds share, and
+  `japan` has what is only Japanese. [`assets/realms`](assets/realms/README.md) says how to make the pictures.
 - **The size and the type.** The count of cubes, from 2 to 12, shows the lines that change. The type of the title gives the way to
   grow (`shape.ts`): a `feat` has arms, a `fix` is long with a bend, a `refactor` or a `perf` turns at each cube, a `chore`, a
   `build` or a `ci` is compact, a `docs` is flat, a `test` goes up and down.
@@ -126,8 +133,10 @@ The first tab shows all the pull requests as one block (`src/block`), and the **
 - **The files.** `shape.ts` has the sizes and the types, `city.ts` the plan, `layout.ts` the growth and the places, `world.ts` the motion, `mesh.ts` the shapes, `gl.ts` the drawing, `pick.ts` the piece under a finger.
   They are pure and have tests: one compares the piece under a finger with a ray for each point of the screen.
   `block-view.tsx` gives the shapes to the graphics chip (`expo-gl`) when the block changes, then only the point of view and
-  the falls. It draws a frame only while something moves. With **Reduce Motion** on the phone, nothing falls. The iOS
-  simulator has no graphics chip for this, so it is slow there: measure the motion on a phone.
+  the falls. It draws a frame only while something moves. A painted world always moves: it draws 30 frames in a second, and none
+  while the person cannot see it. With **Reduce Motion** on the phone, nothing falls and the world is still. The iOS
+  simulator has no graphics chip for this, so a world is less sharp there and moves only with the pieces: measure the
+  motion on a phone.
 
 ## Read a pull request
 
