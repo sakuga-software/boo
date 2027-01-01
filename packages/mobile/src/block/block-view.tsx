@@ -418,8 +418,9 @@ export function BlockView({
     run();
     faceLater();
     if (wasDragged) return;
-    const { world } = engine.current;
-    const key = world && pieceAt(targetsOf(world), [nativeEvent.locationX, nativeEvent.locationY - inset]);
+    // The block is where the last frame drew it, also while the header changes its height.
+    const { world, inset: drawn } = engine.current;
+    const key = world && pieceAt(targetsOf(world), [nativeEvent.locationX, nativeEvent.locationY - drawn]);
     if (key) onOpen(key);
   };
   const cancel = () => {
