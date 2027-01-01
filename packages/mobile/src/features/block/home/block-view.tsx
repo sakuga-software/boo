@@ -17,7 +17,8 @@ import { createRenderer, type Renderer } from '../cubes/gl';
 import { pieceAt, targetsOf, type Point } from '../world/pick';
 import { atlasOf, loadAtlas, skyOf } from '../cubes/skin-files';
 import { loadRealm, realmOf } from '../realm/files';
-import { createRealmStage } from '../realm/engine/stage';
+import { createPace } from '../realm/engine/pace';
+import { createRealmStage, type Rest } from '../realm/engine/stage';
 import { hourOf, seasonOf } from '../realm/engine/weather';
 import { createStage, type Colors } from '../cubes/stage';
 import {
@@ -79,7 +80,7 @@ function colorsOf(scheme: 'light' | 'dark'): Colors {
 // The simulator draws with no graphics chip. It has no smooth edges there, a painted world is a small picture, and it
 // moves only with the pieces.
 const SAMPLES = isDevice ? 4 : 0;
-const DETAIL = isDevice ? 1 : 0.3;
+const SIMULATOR_DETAIL = 0.3;
 
 // A move under this distance is a tap.
 const TAP = 7;
@@ -92,12 +93,15 @@ interface Engine {
   /** The time before the next frame of a world where no piece moves. */
   pause?: ReturnType<typeof setTimeout>;
   last: number;
+  pace: ReturnType<typeof createPace>;
   /** In seconds: what moves the air of a painted world. */
   time: number;
   now: Date;
   /** The person can see the block: if not, nothing draws it. */
   isSeen: boolean;
   isActive: boolean;
+  /** The last frame was a motion too: the time between the two tells the speed of the chip. */
+  wasMoving: boolean;
   /** A piece moved since the last call of `onRest`. */
   hasMoved: boolean;
   inset: number;
@@ -139,25 +143,24 @@ function roomOf(skin: Skin): Room {
   return realmOf(skin) ? 'garden' : 'island';
 }
 
-/** Draws a frame. It returns true while the painted world has something to finish, such as the dust of a fall. */
-function paint(state: Engine, world: World, isStill: boolean): boolean {
+/** Draws a frame, and returns what the painted world must still finish. */
+function paint(state: Engine, world: World, isStill: boolean): Rest {
   const { chip, painted, inset } = state;
-  if (!chip) return false;
+  if (!chip) return undefined;
   const pixels = { width: chip.gl.drawingBufferWidth, height: chip.gl.drawingBufferHeight };
-  let isBusy = false;
+  let rest: Rest;
   if (painted === 'japan') {
-    isBusy =
-      chip.realm?.stage.draw(world, {
-        hour: hourOf(state.now),
-        season: seasonOf(state.now),
-        time: state.time,
-        pixels,
-        detail: DETAIL,
-        inset,
-        page: state.page,
-        foot: FOOT / (world.screen.height + inset),
-        isStill,
-      }) ?? false;
+    rest = chip.realm?.stage.draw(world, {
+      hour: hourOf(state.now),
+      season: seasonOf(state.now),
+      time: state.time,
+      pixels,
+      detail: isDevice ? state.pace.detail : SIMULATOR_DETAIL,
+      inset,
+      page: state.page,
+      foot: FOOT / (world.screen.height + inset),
+      isStill,
+    });
   } else {
     const atlas = painted === 'plain' ? undefined : atlasOf(painted);
     chip.stage.draw(
@@ -172,7 +175,7 @@ function paint(state: Engine, world: World, isStill: boolean): boolean {
   // `getError` waits for the chip. Without it, a slow chip gets frames faster than it draws them, and the screen is late.
   chip.gl.getError();
   chip.gl.endFrameEXP();
-  return isBusy;
+  return rest;
 }
 
 /**
@@ -227,6 +230,8 @@ export function BlockView({
   const [behind, setBehind] = useState(0);
   const engine = useRef<Engine>({
     last: 0,
+    pace: createPace(),
+    wasMoving: false,
     time: 0,
     now,
     isSeen,
@@ -265,10 +270,13 @@ export function BlockView({
       state.last = at;
       const moves = stepWorld(world, Math.min(0.032, passed), state.calm, state.dragged) || state.dragged;
       if (!state.calm) state.time += Math.min(0.1, passed);
-      const isBusy = paint(state, world, !moves);
+      if (moves && state.wasMoving) state.pace.note(passed * 1000);
+      else state.pace.rest();
+      state.wasMoving = moves;
+      const rest = paint(state, world, !moves);
       setBehind(waitingBehind(world).length);
       state.hasMoved ||= moves;
-      if (moves || (isBusy && !state.calm)) return ask();
+      if (moves || rest === 'shapes' || (rest === 'effect' && !state.calm)) return ask();
       if (state.hasMoved && state.synced) {
         state.hasMoved = false;
         state.onRest?.(world);
@@ -366,6 +374,10 @@ export function BlockView({
           chip.realm = { skin, stage: createRealmStage(chip.gl, realm) };
           chip.realm.stage.setPictures(pictures);
         }
+        // The shapes take longer than a frame. The block keeps its look, and it moves, until they are ready.
+        const { stage } = chip.realm;
+        while (isWanted() && state.world && !stage.prepare(state.world, seasonOf(state.now)))
+          await new Promise((next) => requestAnimationFrame(next));
       } else if (skin !== 'plain' && skin !== 'japan') {
         const atlas = await loadAtlas(skin);
         if (!isWanted()) return;

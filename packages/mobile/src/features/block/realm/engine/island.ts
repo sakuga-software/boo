@@ -157,5 +157,6 @@ function rock(pen: Pen, island: Island, index: number, angleOf: (index: number) 
       layer: layer === 0 ? LAYER.ground : LAYER.rock,
       uv: corners((index + 1) * 0.16, -ROCK[layer + 1]![1] * 0.3, index * 0.16, -ROCK[layer]![1] * 0.3),
       shade: [1, 1, 1.05, 1.05],
+      isDouble: true,
     });
 }

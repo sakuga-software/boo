@@ -1,8 +1,7 @@
 import { hex, type Color } from '../../skins';
 import type { Kind } from '../../world/world';
-import { type Pen } from '../engine/pen';
-import type { Used } from '../engine/walls';
-import type { Sight } from '../engine/walls';
+import type { Pen } from '../engine/pen';
+import type { Surroundings } from '../engine/realm';
 import atlas from './atlas.json';
 
 // The colors of the Japanese world. Red is only for what waits for the person, except for the gate and the bridge, which
@@ -42,11 +41,6 @@ export interface Leaves {
 }
 
 /** What a piece must know of the block around it. */
-export interface Site {
-  used: Used;
+export interface Site extends Surroundings {
   leaves: Leaves;
-  /** The lines from each mark to the camera: nothing high goes on them. */
-  sights: readonly Sight[];
-  /** How many more baths the roofs can have. */
-  baths: number;
 }

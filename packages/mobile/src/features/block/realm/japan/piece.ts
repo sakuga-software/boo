@@ -3,10 +3,9 @@ import { markFace, type Face } from '../../world/mark';
 import { keyOf, noise, type Cell, type Family } from '../../world/shape';
 import { hex, type Color } from '../../skins';
 import type { Body } from '../../world/world';
-import type { Mesh } from '../engine/painter';
+import type { Mesh } from '../engine/vertex';
 import { corners, LAYER, mix, mul, Pen, WHITE, type P3 } from '../engine/pen';
 import {
-  hides,
   isSameFace,
   normalOf,
   onFace,
@@ -175,7 +174,7 @@ function aim({ pen, body }: Work, cells: readonly Cell[]): void {
 /** Covers a rectangle of the top with a roof or a terrace. */
 function cover(work: Work, part: Rectangle, tops: readonly Cell[]): void {
   const { pen, body, site, look, roofed } = work;
-  const { used, sights } = site;
+  const { used } = site;
   const { cells, x0, z0, x1, z1 } = part;
   const y = part.y + 1;
   const grown = (by: number) => ({ x0: x0 - by, z0: z0 - by, x1: x1 + by, z1: z1 + by, y });
@@ -185,7 +184,7 @@ function cover(work: Work, part: Rectangle, tops: readonly Cell[]): void {
   // A roof that would hide the mark of a piece becomes a terrace, with nothing on it if that is not enough.
   const height = 0.95 * (Math.min(x1 - x0, z1 - z0) / 2 + OVERHANG) + 0.12;
   aim(work, cells);
-  if (isFlat || hides(sights, grown(0.3), height)) {
+  if (isFlat || site.hides(grown(0.3), height)) {
     terrace(pen, grown(0), {
       ...look,
       seed: body.seed,
@@ -193,7 +192,7 @@ function cover(work: Work, part: Rectangle, tops: readonly Cell[]): void {
       room,
       cells,
       site,
-      isBare: hides(sights, grown(0), 1.1),
+      isBare: site.hides(grown(0), 1.1),
     });
     return;
   }
@@ -208,7 +207,7 @@ function cover(work: Work, part: Rectangle, tops: readonly Cell[]): void {
   const box = { x0: x0 - over(-1, 0), x1: x1 + over(1, 0), z0: z0 - over(0, -1), z1: z1 + over(0, 1), y };
   const { tile, tint, wood, isLit } = look;
   const isSmall = cells.length === 1;
-  if (isSmall && room >= 4 && roll > 0.45 && !hides(sights, grown(-0.15), 3))
+  if (isSmall && room >= 4 && roll > 0.45 && !site.hides(grown(-0.15), 3))
     pagoda(pen, box, { tile, wall: tint, wood, isLit });
   else roof(pen, box, { tile, wall: tint, kind: isSmall ? 'point' : 'ridge', room });
 }

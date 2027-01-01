@@ -153,6 +153,11 @@ The first tab shows all the pull requests as one block (`src/features/block`), a
   while the person cannot see it. With **Reduce Motion** on the phone, nothing falls and the world is still. The iOS
   simulator has no graphics chip for this, so a world is less sharp there and moves only with the pieces: measure the
   motion on a phone.
+- **The cost of a painted world.** Most of it does not move. So the walls and the roofs go in one picture, and while the block is
+  at rest, a frame starts from this picture and draws only the wind, the water and the lights (`painter.ts`). The sky is a smaller
+  picture, which changes one frame in two. A piece grows again only if an answer that it got about its neighbors changes
+  (`shapes.ts`), for 5 ms in a frame, and writes only its own part of the buffers (`pool.ts`). A phone that is too slow for a
+  motion gets fewer pixels (`pace.ts`).
 
 ## Read a pull request
 

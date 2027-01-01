@@ -217,8 +217,7 @@ export function terrace(pen: JapanPen, box: Box, deck: Deck): void {
     }
   if (deck.isBare) return;
   const phase = noise(seed, 75) * 2 * Math.PI;
-  if (cells.length >= 2 && site.baths > 0) {
-    site.baths--;
+  if (cells.length >= 2 && site.isFirst('bath')) {
     return bath(pen, [(x0 + x1) / 2, y + 0.05, (z0 + z1) / 2], phase);
   }
   cells.forEach(([x, , z], index) => {

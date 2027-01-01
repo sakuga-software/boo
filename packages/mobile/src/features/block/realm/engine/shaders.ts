@@ -1,4 +1,5 @@
 import { MODE } from './mode';
+import { SCALE } from './vertex';
 
 // The programs of the graphics chip for a painted world. `painter.ts` runs them in this order: the shadows, the sky, the
 // world, what falls in the air, the clouds in front, the blur of the lights, then the ink and the paper.
@@ -31,15 +32,15 @@ float fbm(vec2 p) {
 `;
 
 /** The motion is here, from `uTime`: the shapes stay in the chip, and nothing builds them again. */
-export const WORLD_VERTEX =
-  COMMON +
-  `
+const VERTEX = `
+// See LAYOUT in vertex.ts.
 layout(location = 0) in vec3 aPos;
-layout(location = 1) in vec3 aUv;
-layout(location = 2) in vec3 aNormal;
-layout(location = 3) in vec4 aColor;
-layout(location = 4) in vec4 aFx;
-layout(location = 5) in vec2 aFace;
+layout(location = 1) in vec2 aPicture;
+layout(location = 2) in vec4 aSide;
+layout(location = 3) in vec4 aPaint;
+layout(location = 4) in vec4 aMotion;
+layout(location = 5) in vec2 aPhase;
+layout(location = 6) in vec2 aPlace;
 uniform vec3 uRight, uUp, uToward, uMiddle, uPush, uPiece, uBRight, uBUp;
 uniform vec3 uLR, uLU, uLT;
 uniform vec4 uScreen, uLScreen;
@@ -53,7 +54,16 @@ out vec3 vAt;
 out vec3 vShade;
 out float vLife;
 void main() {
+  vec3 aUv = vec3(aPicture, floor(aSide.w * 127. + .5));
+  vec3 aNormal = aSide.xyz;
+  vec4 aColor = aPaint * ${SCALE.color}.;
+  vec4 aFx = vec4(aMotion.x * 255., aMotion.z, aPhase.x * ${SCALE.phase}., aMotion.y);
+  vec2 aFace = aPlace * ${SCALE.face}.;
+#ifdef STILL
+  const int mode = SOLID;
+#else
   int mode = int(aFx.x + .5);
+#endif
   vec3 p = aPos + uPush * aFx.w;
   vec3 n = aNormal;
   vLife = 1.;
@@ -107,6 +117,12 @@ void main() {
 }
 `;
 
+const STILL = '#define STILL\n';
+export const WORLD_VERTEX = { still: COMMON + STILL + VERTEX, moving: COMMON + VERTEX } as const;
+
+/** The chip writes only the depth. */
+export const SHADOW_STILL_FRAGMENT = COMMON + `void main() {}`;
+
 export const SHADOW_FRAGMENT =
   COMMON +
   `
@@ -114,21 +130,16 @@ in vec3 vUv;
 flat in vec3 vFx;
 uniform sampler2D uAtlas;
 uniform float uAlpha;
-out vec4 o;
 void main() {
   int mode = int(vFx.x + .5);
   if (mode == HALO || mode == WATER || mode == FALL || mode == SMOKE || uAlpha < .5)
     discard;
   if (vUv.z < -.5 && texture(uAtlas, vUv.xy).a < .5)
     discard;
-  o = vec4(1.);
 }
 `;
 
-/** Two results: the color, then the light that spreads with the part of the ink in its alpha. */
-export const WORLD_FRAGMENT =
-  COMMON +
-  `
+const WORLD = `
 precision highp sampler2DArray;
 precision highp sampler2DShadow;
 in vec3 vUv;
@@ -159,12 +170,17 @@ float shade() {
   return s / 5.;
 }
 void main() {
+#ifdef STILL
+  const int mode = SOLID;
+#else
   int mode = int(vFx.x + .5);
+#endif
   float glow = vColor.a;
   vec3 col;
   float a = 1.;
   float ink = 1.;
   vec3 em = vec3(0.);
+#ifndef STILL
   if (mode == HALO) {
     float f = clamp(1. - length(vUv.xy), 0., 1.);
     float fl = .86 + .14 * sin(uTime * 3.1 + vFx.z * 7.) * sin(uTime * 5.3 + vFx.z);
@@ -214,7 +230,9 @@ void main() {
     e = vec4(0., 0., 0., .0);
     return;
   }
+#endif
   vec3 n = normalize(vN);
+#ifndef STILL
   if (vUv.z < -.5) {
     vec4 k = texture(uAtlas, vUv.xy);
     a = k.a;
@@ -226,7 +244,9 @@ void main() {
       ink = .0;
     else if (mode != 2)
       ink = .25;
-  } else if (vUv.z > 7.5)
+  } else
+#endif
+  if (vUv.z > 7.5)
     col = vec3(1.);
   else
     col = texture(uMats, vUv).rgb;
@@ -254,7 +274,11 @@ void main() {
     col = mix(col, vec3(.95, .97, 1.) * (.6 + .4 * lum), uSnow * .55 * smoothstep(-.3, .25, vFace.y));
   vec3 c = col * light;
   if (glow > 0.) {
+#ifdef STILL
+    const float fl = 1.;
+#else
     float fl = .93 + .07 * sin(uTime * 2.3 + vFx.z * 11.);
+#endif
     float g = glow * fl;
     if (vUv.z < -.5)
       g *= smoothstep(.42, .72, lum);
@@ -289,6 +313,12 @@ void main() {
 }
 `;
 
+/**
+ * Two results: the color, then the light that spreads with the part of the ink in its alpha. `STILL`: the program of the
+ * walls and the roofs. It never removes a point, so the chip knows what is hidden before it paints it.
+ */
+export const WORLD_FRAGMENT = { still: COMMON + STILL + WORLD, moving: COMMON + WORLD } as const;
+
 /** One triangle on all the screen. */
 export const SCREEN_VERTEX =
   COMMON +
@@ -308,8 +338,7 @@ in vec2 v;
 uniform vec3 uTop, uMid, uLow, uDisc;
 uniform vec3 uAt;
 uniform float uStars, uTime, uRatio, uNight, uYaw;
-layout(location = 0) out vec4 o;
-layout(location = 1) out vec4 e;
+out vec4 o;
 ${NOISE}
 void main() {
   float y = v.y;
@@ -334,8 +363,8 @@ void main() {
     float st = step(.80, h) * (1. - smoothstep(.0, .07 * h, length(q))) * (.55 + .45 * sin(uTime * (1. + h * 2.) + h * 40.));
     c += st * uStars * smoothstep(.25, .7, v.y) * (1. - disc) * vec3(.9, .92, 1.);
   }
-  o = vec4(c, 1.);
-  e = vec4(uDisc * disc * .16 * uNight, 0.);
+  // The alpha is the light that the moon spreads.
+  o = vec4(c, disc * .16 * uNight);
 }
 `;
 
@@ -356,16 +385,16 @@ void main() {
 }
 `;
 
-export const CARD_FRAGMENT =
-  COMMON +
-  `
+const CARD = `
 in vec2 vT;
 in vec4 vTint;
 in vec4 vMix;
 uniform sampler2D uSkyAtlas, uAtlas;
 uniform vec3 uShadeC;
 layout(location = 0) out vec4 o;
+#ifdef INK
 layout(location = 1) out vec4 e;
+#endif
 void main() {
   vec4 k = vMix.w > .5 ? texture(uAtlas, vT) : texture(uSkyAtlas, vT);
   vec3 c = k.rgb / max(k.a, .001);
@@ -377,7 +406,27 @@ void main() {
   float feather = vMix.z < .5 ? 1. : vMix.z < 1.5 ? l0 * r0 : vMix.z < 2.5 ? l0 : r0;
   float a = k.a * vTint.a * feather;
   o = vec4(t * a, a);
+#ifdef INK
   e = vec4(0., 0., 0., a);
+#endif
+}
+`;
+
+/** `world`: the clouds in front take the ink away from what they hide. `sky`: the picture of the sky has no ink. */
+export const CARD_FRAGMENT = { world: COMMON + '#define INK\n' + CARD, sky: COMMON + CARD } as const;
+
+/** Puts the small picture of the sky behind the world. */
+export const BACKDROP_FRAGMENT =
+  COMMON +
+  `
+in vec2 v;
+uniform sampler2D uBack;
+layout(location = 0) out vec4 o;
+layout(location = 1) out vec4 e;
+void main() {
+  vec4 c = texture(uBack, v);
+  o = vec4(c.rgb, 1.);
+  e = vec4(c.rgb * c.a, 0.);
 }
 `;
 
@@ -495,17 +544,31 @@ void main() {
 }
 `;
 
+/** The grain of the paper of the print. It does not move, so the painter draws it only one time for a screen. */
+export const PAPER_FRAGMENT =
+  COMMON +
+  `
+in vec2 v;
+uniform vec2 uSize;
+out vec4 o;
+${NOISE}
+void main() {
+  vec2 px = v * uSize;
+  float fiber = noise(px * vec2(.05, .9)) * .5 + noise(px * vec2(.7, .06)) * .5;
+  o = vec4((.055 * fiber + .03 * noise(px * .9)) / .085);
+}
+`;
+
 export const FINAL_FRAGMENT =
   COMMON +
   `
 in vec2 v;
-uniform sampler2D uColor, uEmit, uDepth, uBloom, uBloom2;
+uniform sampler2D uColor, uEmit, uDepth, uBloom, uBloom2, uPaper;
 uniform vec2 uPx;
 uniform float uCell, uRange, uInk;
 uniform vec3 uInkC, uPage;
 uniform vec2 uFoot;
 out vec4 o;
-${NOISE}
 float z(vec2 d) { return texture(uDepth, v + d * uPx).r * uRange; }
 float luma(vec3 c) { return dot(c, vec3(.3, .6, .1)); }
 // Soft edges (FXAA): the chip gives no smooth edges to a picture that is not the screen.
@@ -526,21 +589,22 @@ vec3 soft() {
 void main() {
   vec3 c = soft();
   // The ink: a line where the depth bends or jumps. The depth of a flat part is straight, so it has none.
-  float w = uInk, m = z(vec2(0.));
-  float l = z(vec2(-w, 0.)), r = z(vec2(w, 0.)), t = z(vec2(0., w)), b = z(vec2(0., -w));
-  float bend = max(abs(l + r - 2. * m), abs(t + b - 2. * m));
+  float w = uInk;
   float mask = texture(uEmit, v).a;
   mask = max(mask, max(texture(uEmit, v + vec2(-w, 0.) * uPx).a, texture(uEmit, v + vec2(w, 0.) * uPx).a));
   mask = max(mask, max(texture(uEmit, v + vec2(0., w) * uPx).a, texture(uEmit, v + vec2(0., -w) * uPx).a));
-  float cell = uCell * w;
-  float k = .42 * smoothstep(1.1 * cell, 2.6 * cell, bend) + .5 * smoothstep(.12, .45, bend);
-  c = mix(c, uInkC, k * mask * .9);
+  // The sky has no ink.
+  if (mask > 0.) {
+    float m = z(vec2(0.));
+    float l = z(vec2(-w, 0.)), r = z(vec2(w, 0.)), t = z(vec2(0., w)), b = z(vec2(0., -w));
+    float bend = max(abs(l + r - 2. * m), abs(t + b - 2. * m));
+    float cell = uCell * w;
+    float k = .42 * smoothstep(1.1 * cell, 2.6 * cell, bend) + .5 * smoothstep(.12, .45, bend);
+    c = mix(c, uInkC, k * mask * .9);
+  }
   vec3 bloom = texture(uBloom, v).rgb * .75 + texture(uBloom2, v).rgb * 1.1;
   c += bloom * (1. - c * .6);
-  // The paper of the print.
-  vec2 px = v / uPx;
-  float fiber = noise(px * vec2(.05, .9)) * .5 + noise(px * vec2(.7, .06)) * .5;
-  c *= .955 + .055 * fiber + .03 * noise(px * .9);
+  c *= .955 + .085 * texture(uPaper, v).r;
   c = mix(c, c * c * (3. - 2. * c), .22);
   // The foot of the picture goes into the color of the page.
   c = mix(uPage, c, smoothstep(uFoot.x, uFoot.y, v.y));
