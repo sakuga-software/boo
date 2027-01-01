@@ -134,7 +134,7 @@ function windmill(pen: MedievalPen, island: Island, place: P3): void {
     length: 0.92 * size,
     wide: 0.24 * size,
     speed: 0.16,
-    color: [1.5, 1.45, 1.35],
+    color: [1.02, 0.94, 0.8],
     layer: LAYER.plaster,
   });
   plate(pen, 'door', out(0.43 * size, 0.26 * size), 0.46 * size, { isAlongX, end, glow: 0.7 });
