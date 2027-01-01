@@ -101,22 +101,22 @@ The first tab shows all the pull requests as one block (`src/block`), and the **
 - **The block has a memory** (`memory.ts`). The phone keeps the place of each piece in a file for each login. At the next start,
   the block shows first as the person left it, then what changed comes. After a start or a return to the app, it says so, with a line such as « Since your last visit:
   5 merged, 4 new ».
-- **Arrange** builds the block again, at other places each time. **The eye** makes the drafts almost clear: they keep
-  their places, so nothing moves.
-- **A turn does not last.** After 5 seconds with no finger, the block goes back to its first side, the only one where
-  every piece shows.
-- **Each pull request has its own piece**, made of cubes that touch by a side, as in the Soma cube (`shape.ts`).
-  The count of cubes, from 1 to 10, shows the lines that change. The shape shows the type of the title: a `feat`
-  has branches, a `fix` is a hook, a `refactor` or a `perf` turns in space, a `chore`, a `build` or a `ci` is a brick, a `docs` is a
-  slab, a `test` is a comb. A title with no type has a free shape. The number of the pull request draws the piece:
-  it is always the same.
-- **No piece hides another one** (`layout.ts`). A piece holds to a wall that the person sees, the front or the right,
-  and nothing can come before a wall. The rest of it goes in the block. It falls in the turn and at the place where
-  it fits best: low, with few holes, against the other pieces, and with some disorder. The high floors can be wider than
-  the ground, to the left and to the back.
+- **Arrange** builds the block again, with other shapes at other places. **The eye** makes the drafts almost clear: they
+  keep their places, so nothing moves.
+- **The block is a full tower** (`layout.ts`), with four sides and a top, and it looks finished from each of them. Its ground
+  has 6 × 6 cells at most, and less for a short list: after that, the tower only grows up. No side has a hole. The heart can have some, because nobody sees them.
+- **A piece grows in the block.** It does not come with its shape: it starts from a side, so a turn of the block always
+  shows it, then it grows cube by cube where the block needs it. Of about 70 tries, the block keeps the one that leaves it
+  the most flat and full. Inside, the pieces go over two floors or more, so they lock together. The last ones make a clean top.
+- **The size and the type.** The count of cubes, from 2 to 12, shows the lines that change. The type of the title gives the way to
+  grow (`shape.ts`): a `feat` has arms, a `fix` is long with a bend, a `refactor` or a `perf` turns at each cube, a `chore`, a
+  `build` or a `ci` is compact, a `docs` is flat, a `test` goes up and down.
+- **What waits for the person is in front.** A red or a green piece starts from one of the two sides in front. If a piece
+  behind changes to red, the block turns to the face that shows the most of them. « 2 behind » tells that others are on the
+  other sides, and a tap turns the block. 5 seconds after a turn, the block goes back to this face.
 - **The block moves little.** An older piece does not move when a new one comes. When a pull request leaves, the
-  pieces above it fall. If the tower gets too high for its ground, the block is built again on a larger one.
-- **The files.** `shape.ts` has the pieces, `layout.ts` the places, `world.ts` the motion, `scene.ts` the paths to draw.
+  pieces above it fall. If the tower is too slim or too flat, or if its sides have holes, all the pieces grow again.
+- **The files.** `shape.ts` has the sizes and the types, `layout.ts` the growth and the places, `world.ts` the motion, `scene.ts` the paths to draw.
   The four are pure and have tests: one compares the drawing with a ray for each point of the screen. `block-view.tsx`
   draws the paths with `react-native-svg`, and computes a frame only while something moves. With **Reduce Motion** on
   the phone, nothing falls.

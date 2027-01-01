@@ -3,7 +3,7 @@ import { KINDS, worldOf, type Item, type World } from './world';
 
 /** The block as the person left it. */
 export interface SavedBlock {
-  version: 1;
+  version: 2;
   at: string;
   n: number;
   arrangement: number;
@@ -23,7 +23,7 @@ export function saveBlock(world: World, now: Date): SavedBlock {
       seed,
       cells: [...cells],
     }));
-  return { version: 1, at: now.toISOString(), n: world.n, arrangement: world.arrangement, pieces };
+  return { version: 2, at: now.toISOString(), n: world.n, arrangement: world.arrangement, pieces };
 }
 
 const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0;
@@ -50,7 +50,7 @@ export function parseBlock(text: string | undefined): SavedBlock | undefined {
   try {
     const saved = JSON.parse(text) as SavedBlock;
     const good =
-      saved.version === 1 &&
+      saved.version === 2 &&
       !Number.isNaN(Date.parse(saved.at)) &&
       isCount(saved.n) &&
       saved.n > 0 &&

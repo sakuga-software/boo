@@ -83,7 +83,7 @@ function Block({ view }: { view: Extract<ListView, { at: Date }> }) {
     const merge = merges.get(key);
     if (merge) router.push({ pathname: '/day/[date]', params: { date: dateOf(new Date(merge.mergedAt)) } });
   };
-  const height = Math.max(240, Math.min(360, Math.round(window.height * 0.39)));
+  const height = Math.max(240, Math.min(420, Math.round(window.height * 0.46)));
 
   return (
     <ScrollView

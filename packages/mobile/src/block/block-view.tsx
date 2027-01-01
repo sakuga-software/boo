@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, StyleSheet, View, type GestureResponderEvent } from 'react-native';
+import { AccessibilityInfo, Pressable, StyleSheet, View, type GestureResponderEvent } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
+import { Icon } from '../ui/icon';
+import { Label } from '../ui/kit';
 import type { Palette } from '../ui/theme';
 import { pieceAt, sceneOf, type Point, type Scene, type Shape } from './scene';
 import {
@@ -10,7 +12,9 @@ import {
   resizeWorld,
   stepWorld,
   syncWorld,
+  turnBehind,
   turnWorld,
+  waitingBehind,
   type Item,
   type Kind,
   type World,
@@ -87,7 +91,7 @@ interface Engine {
 
 /** The person sees the block as they left it, before the changes come. */
 const REPLAY_MS = 700;
-/** A turned block goes back to its first side: the only one where every piece shows. */
+/** A turned block goes back to the face where the most pieces wait for the person. */
 const FACE_MS = 5_000;
 
 const EMPTY: Scene = { shapes: [], targets: [] };
@@ -128,6 +132,7 @@ export function BlockView({
   onRest: (world: World) => void;
 }) {
   const [scene, setScene] = useState(EMPTY);
+  const [behind, setBehind] = useState(0);
   const engine = useRef<Engine>({
     last: 0,
     dragged: false,
@@ -151,6 +156,7 @@ export function BlockView({
       state.last = now;
       const moves = stepWorld(world, dt, state.calm, state.dragged);
       setScene(sceneOf(world));
+      setBehind(waitingBehind(world).length);
       if (moves || state.dragged) state.frame = requestAnimationFrame(step);
       else if (state.synced) state.onRest?.(world);
     };
@@ -220,6 +226,7 @@ export function BlockView({
   };
   const faceLater = () => {
     const state = engine.current;
+    clearTimeout(state.timer);
     state.timer = setTimeout(() => {
       if (!state.world || state.dragged) return;
       faceWorld(state.world);
@@ -243,27 +250,65 @@ export function BlockView({
     faceLater();
   };
 
+  const showBehind = () => {
+    const state = engine.current;
+    if (!state.world) return;
+    clearTimeout(state.timer);
+    turnBehind(state.world);
+    run();
+    faceLater();
+  };
+
   return (
-    <View
-      accessible
-      accessibilityRole="image"
-      accessibilityLabel={label}
-      style={{ width, height }}
-      onStartShouldSetResponder={() => true}
-      onMoveShouldSetResponder={() => true}
-      onResponderTerminationRequest={() => false}
-      onResponderGrant={start}
-      onResponderMove={move}
-      onResponderRelease={end}
-      onResponderTerminate={cancel}
-    >
-      <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-        <Svg width={width} height={height}>
-          {scene.shapes.map((shape) => (
-            <ShapePath key={shape.id} shape={shape} scheme={palette.scheme} />
-          ))}
-        </Svg>
+    <View style={{ width, height }}>
+      <View
+        accessible
+        accessibilityRole="image"
+        accessibilityLabel={label}
+        style={{ width, height }}
+        onStartShouldSetResponder={() => true}
+        onMoveShouldSetResponder={() => true}
+        onResponderTerminationRequest={() => false}
+        onResponderGrant={start}
+        onResponderMove={move}
+        onResponderRelease={end}
+        onResponderTerminate={cancel}
+      >
+        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+          <Svg width={width} height={height}>
+            {scene.shapes.map((shape) => (
+              <ShapePath key={shape.id} shape={shape} scheme={palette.scheme} />
+            ))}
+          </Svg>
+        </View>
       </View>
+      {behind > 0 ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Turn the block: ${behind} more behind`}
+          onPress={showBehind}
+          style={({ pressed }) => [styles.behind, pressed && styles.pressed]}
+        >
+          <Icon name="turn" size={16} color={palette.accent} strokeWidth={2.2} />
+          <Label weight={600} size={13} color={palette.accentText}>
+            {`${behind} behind`}
+          </Label>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  behind: {
+    position: 'absolute',
+    right: 12,
+    top: 0,
+    height: 44,
+    paddingHorizontal: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  pressed: { opacity: 0.6 },
+});
