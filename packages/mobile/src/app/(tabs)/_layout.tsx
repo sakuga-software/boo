@@ -1,5 +1,5 @@
 import { Tabs } from 'expo-router';
-import { TabBar } from '../../ui/tab-bar';
+import { TabBar } from '@/navigation/tab-bar';
 
 export default function TabsLayout() {
   return (

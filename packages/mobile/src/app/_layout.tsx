@@ -2,15 +2,15 @@ import { useFonts } from 'expo-font';
 import { SplashScreen, Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
-import { ActivityProvider } from '../activity/activity-context';
-import { MergeToastProvider } from '../pulls/merge-toast';
-import { PullsProvider } from '../pulls/pulls-context';
-import { PushProvider } from '../push/push-context';
-import { QuietProvider } from '../quiet/quiet-context';
-import { RelayProvider } from '../relay/relay-context';
-import { SettingsProvider } from '../settings/settings-context';
-import { FONT_FILES } from '../ui/fonts';
-import { usePalette } from '../ui/use-palette';
+import { ActivityProvider } from '@/features/activity/activity-context';
+import { MergeToastProvider } from '@/features/pulls/merge/merge-toast';
+import { PullsProvider } from '@/features/pulls/state/pulls-context';
+import { PushProvider } from '@/features/push/push-context';
+import { QuietProvider } from '@/features/quiet/quiet-context';
+import { RelayProvider } from '@/features/relay/relay-context';
+import { SettingsProvider } from '@/features/settings/settings-context';
+import { FONT_FILES } from '@/ui/fonts';
+import { usePalette } from '@/ui/use-palette';
 
 void SplashScreen.preventAutoHideAsync();
 

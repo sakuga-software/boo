@@ -83,6 +83,6 @@ for (const skin of ['haunted', 'medieval', 'cyberpunk']) {
   rmSync(work, { recursive: true });
 }
 writeFileSync(
-  'src/block/atlases.json',
+  'src/features/block/cubes/atlases.json',
   `${JSON.stringify(atlases, (_, value) => (typeof value === 'number' ? Number(value.toFixed(5)) : value), 2)}\n`,
 );
