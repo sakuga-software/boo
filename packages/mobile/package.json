@@ -12,6 +12,7 @@
     "web": "expo start --web",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
     "doctor": "expo-doctor",
+    "bundle": "expo export --platform ios --output-dir dist",
     "test": "tsx --test \"src/**/*.test.ts\"",
     "test:coverage": "tsx --test --experimental-test-coverage --test-coverage-exclude=\"src/**/*.test.*\" --test-coverage-exclude=\"../core/**\" --test-coverage-lines=85 --test-coverage-branches=80 --test-coverage-functions=75 \"src/**/*.test.ts\""
   },

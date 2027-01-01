@@ -19,7 +19,7 @@
     "demo": "pnpm --filter @sakuga-software/boo demo",
     "site:dev": "pnpm --filter @sakuga-software/boo-site dev",
     "site:build": "pnpm --filter @sakuga-software/boo-site build",
-    "mobile:doctor": "pnpm --filter @sakuga-software/boo-mobile run doctor"
+    "mobile:doctor": "pnpm --filter @sakuga-software/boo-mobile run doctor && pnpm --filter @sakuga-software/boo-mobile run bundle"
   },
   "devDependencies": {
     "husky": "^9.1.7",

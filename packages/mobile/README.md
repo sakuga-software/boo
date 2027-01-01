@@ -326,4 +326,5 @@ native: a new dev client shows it.
 package. The tests run the sign-in logic (`src/features/relay/*.test.ts`) and the logic of the list and of the details
 (`src/features/pulls/**/*.test.ts`) in Node, against a fake relay and a fake GitHub; the screens themselves are
 checked in the simulator.
-`pnpm mobile:doctor` runs `expo-doctor`, which checks that the packages fit SDK 57. CI runs all five.
+`pnpm mobile:doctor` runs `expo-doctor`, which checks that the packages fit SDK 57. Then it makes the
+bundle of the app, which fails if Metro does not find a file. CI runs all five.
