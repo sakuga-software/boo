@@ -127,13 +127,13 @@ export const SEASON_LOOKS: Record<Season, SeasonLook> = {
 const WHITE: Color = [1, 1, 1];
 
 /** The far mountain, the hills, the clouds, and the cranes that go by. */
-export function skyOf(view: View, { cloud, hill }: Mood): { behind: Card[]; inFront: Card[] } {
+export function behindOf(view: View, { cloud, hill }: Mood): Card[] {
   const { width, height } = view;
   const back = backdropOf(atlas.sky, view);
   const size = Math.max(width, height * 0.62);
   const tall = { around: size * 2.4, speed: 0.9, tint: cloud, alpha: 0.96 };
   const bank = { around: size * 3.4, speed: 1.6, foot: height * 0.87, height: size * 0.25, tint: cloud };
-  const behind = [
+  return [
     back.one('cumA', { ...tall, at: 0.62, foot: height * 0.79, height: size * 0.52 }),
     back.one('cumB', { ...tall, at: 0.1, foot: height * 0.77, height: size * 0.44, isFlipped: true }),
     back.one('cumB', { ...tall, at: 0.86, foot: height * 0.8, height: size * 0.36 }),
@@ -170,11 +170,16 @@ export function skyOf(view: View, { cloud, hill }: Mood): { behind: Card[]; inFr
     ...back.band('hills', { foot: height * 0.95, height: size * 0.24, tint: mul(hill, 1.9) }),
     ...cranes(view, size, mix(WHITE, cloud, 0.65)),
   ];
+}
 
-  // The clouds in front are always lower than the garden: they hide no piece.
+/** The clouds in front. They are always lower than the garden: they hide no piece. */
+export function inFrontOf(view: View, { cloud }: Mood): Card[] {
+  const { width, height } = view;
+  const back = backdropOf(atlas.sky, view);
+  const size = Math.max(width, height * 0.62);
   const low = Math.min(width, height * 0.66);
   const count = Math.ceil((width / low) * 4);
-  const inFront = Array.from({ length: count }, (_, index) =>
+  const clouds = Array.from({ length: count }, (_, index) =>
     back.one(index % 2 ? 'bankA' : 'bankB', {
       at: (index + 0.2 * Math.sin(index * 5)) / count,
       turns: 2,
@@ -188,11 +193,11 @@ export function skyOf(view: View, { cloud, hill }: Mood): { behind: Card[]; inFr
     }),
   );
   const mist = { around: size * 2.4, tint: cloud };
-  inFront.push(
+  return [
+    ...clouds,
     ...back.mist('mistB', { ...mist, at: 0.15, speed: 9, top: height * 0.915, half: low * 0.3, alpha: 0.72 }),
     ...back.mist('mistA', { ...mist, at: 0.7, speed: 8, top: height * 0.94, half: low * 0.26, alpha: 0.66 }),
-  );
-  return { behind, inFront };
+  ];
 }
 
 /** Five cranes in a V. */

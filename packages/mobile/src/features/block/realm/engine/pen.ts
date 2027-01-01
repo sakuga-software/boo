@@ -1,6 +1,7 @@
 import type { Color } from '../../skins';
 import { MODE } from './mode';
-import type { Mesh, Vector } from './painter';
+import type { Vector } from './painter';
+import { newMesh, passOf, type Corner } from './vertex';
 
 // The pen that makes the shapes of a world: flat parts, boxes, bars, pictures that look at the camera, lights, steam.
 
@@ -75,7 +76,10 @@ export interface Look {
   phase?: number;
   face?: readonly Uv[];
   normal?: Vector;
-  to?: keyof Mesh;
+  /** The chip draws the two sides: a folded shape has parts that turn their back. */
+  isDouble?: boolean;
+  /** A picture on a wall, or a light. Without it, the shape is full. */
+  to?: 'decal' | 'glow';
 }
 
 interface CardLook {
@@ -99,9 +103,27 @@ interface CardLook {
 const STRETCH = 0.72;
 
 export class Pen<Name extends string = string> {
-  readonly mesh: Mesh = { solid: [], decal: [], glow: [] };
+  readonly mesh = newMesh();
   /** The end of a piece that waits for the person sticks out: what is at this end moves with it. */
   end: { axis: 0 | 2; end: number; from: number } | undefined;
+
+  /** The vertex that the pen writes: one object for all of them. */
+  private readonly corner: Corner = {
+    at: [0, 0, 0],
+    u: 0,
+    v: 0,
+    normal: [0, 1, 0],
+    layer: 0,
+    color: WHITE,
+    light: 1,
+    glow: 0,
+    mode: 0,
+    push: 0,
+    sway: 0,
+    phase: 0,
+    faceX: 0,
+    faceY: 0,
+  };
 
   constructor(private readonly atlas: Atlas<Name>) {}
 
@@ -122,31 +144,35 @@ export class Pen<Name extends string = string> {
   }
 
   /** A flat shape. Its corners turn to the left for a person in front of it. */
-  poly(
-    points: readonly Vector[],
-    {
-      color,
-      layer = LAYER.plain,
-      uv,
-      shade,
-      glow = 0,
-      mode = MODE.solid,
-      sway = 0,
-      phase = 0,
-      face,
-      normal,
-      to = 'solid',
-    }: Look,
-  ): void {
-    const out = normal ?? norm(cross(sub(points[1]!, points[0]!), sub(points[points.length - 1]!, points[0]!)));
-    for (let index = 1; index + 1 < points.length; index++)
-      for (const corner of [0, index, index + 1]) {
-        const at = points[corner]!;
-        const light = shade?.[corner] ?? 1;
-        this.mesh[to].push(...at, ...(uv?.[corner] ?? [0, 0]), layer, ...out);
-        this.mesh[to].push(color[0] * light, color[1] * light, color[2] * light, glow);
-        this.mesh[to].push(mode, sway, phase, this.pushOf(at), ...(face?.[corner] ?? [0, 0]));
-      }
+  poly(points: readonly Vector[], look: Look): void {
+    const { uv, shade, face, mode = MODE.solid } = look;
+    const flat = norm(cross(sub(points[1]!, points[0]!), sub(points[points.length - 1]!, points[0]!)));
+    const normal = look.normal ?? flat;
+    const pass = look.to ?? passOf(mode);
+    const batch = this.mesh[pass];
+    const { corner } = this;
+    corner.normal = normal;
+    corner.layer = look.layer ?? LAYER.plain;
+    corner.color = look.color;
+    corner.glow = look.glow ?? 0;
+    corner.mode = mode;
+    corner.sway = look.sway ?? 0;
+    corner.phase = look.phase ?? 0;
+    for (let index = 0; index < points.length; index++) {
+      const at = points[index]!;
+      corner.at = at;
+      corner.u = uv?.[index]?.[0] ?? 0;
+      corner.v = uv?.[index]?.[1] ?? 0;
+      corner.light = shade?.[index] ?? 1;
+      corner.push = this.pushOf(at);
+      corner.faceX = face?.[index]?.[0] ?? 0;
+      corner.faceY = face?.[index]?.[1] ?? 0;
+      batch.add(corner);
+    }
+    // The chip does not draw the back of a full shape: its corners must turn to the left of its normal.
+    const isBack = flat[0] * normal[0] + flat[1] * normal[1] + flat[2] * normal[2] < 0;
+    batch.close(points.length, pass === 'still' && isBack);
+    if (look.isDouble) batch.close(points.length, !isBack);
   }
 
   /** A box between two corners. `hidden` has the sides that nobody sees: top, bottom, left, right, near, far. */

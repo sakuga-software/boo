@@ -3,7 +3,8 @@ import type { Plan } from '../../world/city';
 import { noise } from '../../world/shape';
 import { drawIsland, GROUND, heightAt, islandOf, radians, type Island } from '../engine/island';
 import { MODE } from '../engine/mode';
-import type { Mesh, Vector } from '../engine/painter';
+import type { Vector } from '../engine/painter';
+import type { Mesh } from '../engine/vertex';
 import { LAYER, mul, Pen, WHITE, type P3 } from '../engine/pen';
 import { atlas, DARK, GOLD, VERMILION, WOOD, type JapanPen, type Leaves, type Sprite } from './look';
 import { tree } from './trees';
@@ -132,14 +133,13 @@ function water(pen: JapanPen, island: Island, pond: P3): void {
     pen.poly([beside(a, -wide), beside(b, -wider), beside(b, wider), beside(a, wide)], {
       color: WHITE,
       mode: isStream ? MODE.water : MODE.fall,
-      ...(isStream && { normal: [0, 1, 0] as const }),
+      ...(isStream ? { normal: [0, 1, 0] as const } : { to: 'decal' as const }),
       uv: [
         [0, fallen],
         [0, next],
         [1, next],
         [1, fallen],
       ],
-      to: isStream ? 'solid' : 'decal',
     });
     fallen = next;
   });

@@ -1,31 +1,29 @@
 import type { Color } from '../../skins';
+import { Pool, type Part } from './pool';
+import { programOf, type Program } from './program';
 import {
+  BACKDROP_FRAGMENT,
   BLUR_FRAGMENT,
   CARD_FRAGMENT,
   CARD_VERTEX,
   DOT_FRAGMENT,
   DOT_VERTEX,
   FINAL_FRAGMENT,
+  PAPER_FRAGMENT,
   SCREEN_VERTEX,
   SHADOW_FRAGMENT,
   SHADOW_SIZE,
+  SHADOW_STILL_FRAGMENT,
   SKY_FRAGMENT,
   WORLD_FRAGMENT,
   WORLD_VERTEX,
 } from './shaders';
+import { PASSES, type Mesh, type Pass } from './vertex';
 
 // Draws a painted world with the graphics chip. It has no import of React or Expo: the browser runs it too.
-
-/** The numbers of a vertex: place (3), texture and layer (3), normal (3), color and glow (4), motion (4), face (2). */
-const PARTS = [3, 3, 3, 4, 4, 2] as const;
-export const STRIDE = 19;
-/** The place of a number in a vertex. */
-export const AT = { place: 0, texture: 3, layer: 5, color: 9, mode: 13, push: 16 } as const;
-
-const PASSES = ['solid', 'decal', 'glow'] as const;
-type Pass = (typeof PASSES)[number];
-/** The vertices of a shape: what is full, what is on a wall with a clear part, and the lights. */
-export type Mesh = Record<Pass, number[]>;
+//
+// Most of a world does not move. So the walls and the roofs go in one picture, and while nothing changes, each frame
+// starts from this picture and draws only what moves. The sky is a smaller picture, which changes less often.
 
 export type Vector = readonly [x: number, y: number, z: number];
 
@@ -74,16 +72,6 @@ export interface Card {
   soft?: 'both' | 'left' | 'right';
 }
 
-/** The place of a piece on a frame. */
-export interface Part {
-  drop: number;
-  push: Vector;
-  scale: number;
-  middle: Vector;
-  alpha: number;
-  light: number;
-}
-
 export interface Frame {
   camera: { yaw: number; pitch: number; size: number; y: number; middle: Vector };
   /** The size of the view, in points. */
@@ -97,10 +85,12 @@ export interface Frame {
   air: { kind: number; count: number };
   /** In seconds. */
   time: number;
-  parts: readonly Part[];
-  behind: readonly Card[];
+  /** The place of each piece, by the number that `setPiece` got. */
+  parts: ReadonlyMap<number, Part>;
+  /** What is behind the world. The painter asks for it only when it draws the sky. */
+  behind: () => readonly Card[];
   inFront: readonly Card[];
-  /** The shapes that change at each frame. */
+  /** The shapes that change often. The same object is the same shapes. */
   live: Mesh;
   /** The distance from the middle that the shadows must have. */
   reach: number;
@@ -109,7 +99,7 @@ export interface Frame {
   /** The color of the page, and the part of the height where the picture goes into it. */
   page: Color;
   foot: number;
-  /** Nothing moves except the air: the shadows of the last frame are still good. */
+  /** No piece moves, and the camera does not turn: the walls and the shadows of the last frame are still good. */
   isStill: boolean;
 }
 
@@ -118,70 +108,22 @@ export type Picture = TexImageSource | { localUri: string; width: number; height
 
 /** The depth that the camera sees, in cells. */
 const DEPTH = 140;
-const REST: Part = { drop: 0, push: [0, 0, 0], scale: 1, middle: [0, 0, 0], alpha: 1, light: 0 };
+/** The picture of the sky has this part of the width of the world. Under it, the clouds lose their lines. */
+const SKY_PART = 0.75;
+/** While nothing else moves, the clouds move in one frame of this count. */
+const SKY_FRAMES = 2;
 const INK: Color = [0.09, 0.07, 0.11];
 const SOFT = { none: 0, both: 1, left: 2, right: 3 } as const;
+const CARD_CORNERS = [
+  [0, 0],
+  [1, 0],
+  [1, 1],
+  [0, 0],
+  [1, 1],
+  [0, 1],
+] as const;
+const isSolid = ({ alpha }: Part) => alpha >= 0.5;
 const PAINT = { tint: 0, own: 1, wash: 2 } as const;
-
-interface Program {
-  use(): void;
-  number(name: string, value: number): void;
-  whole(name: string, value: number): void;
-  vector(name: string, ...values: readonly number[]): void;
-  texture(name: string, unit: number, texture: WebGLTexture | null, kind?: number): void;
-}
-
-function programOf(gl: WebGL2RenderingContext, vertex: string, fragment: string): Program {
-  const program = gl.createProgram();
-  for (const [type, source] of [
-    [gl.VERTEX_SHADER, vertex],
-    [gl.FRAGMENT_SHADER, fragment],
-  ] as const) {
-    const shader = gl.createShader(type)!;
-    gl.shaderSource(shader, source);
-    gl.compileShader(shader);
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader) ?? 'shader');
-    gl.attachShader(program, shader);
-  }
-  gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) ?? 'program');
-  const places = new Map<string, WebGLUniformLocation | null>();
-  // The compiler removes a name that the program does not use. `expo-gl` takes this missing place for the first one, so
-  // nothing must write to it.
-  const write = (name: string, set: (place: WebGLUniformLocation) => void) => {
-    let place = places.get(name);
-    if (place === undefined) places.set(name, (place = gl.getUniformLocation(program, name)));
-    if (place !== null) set(place);
-  };
-  return {
-    use: () => gl.useProgram(program),
-    number: (name, value) => write(name, (place) => gl.uniform1f(place, value)),
-    whole: (name, value) => write(name, (place) => gl.uniform1i(place, value)),
-    vector(name, ...values) {
-      const [x = 0, y = 0, z = 0, w = 0] = values;
-      write(name, (place) => {
-        if (values.length === 2) gl.uniform2f(place, x, y);
-        else if (values.length === 3) gl.uniform3f(place, x, y, z);
-        else gl.uniform4f(place, x, y, z, w);
-      });
-    },
-    texture(name, unit, texture, kind = gl.TEXTURE_2D) {
-      gl.activeTexture(gl.TEXTURE0 + unit);
-      gl.bindTexture(kind, texture);
-      write(name, (place) => gl.uniform1i(place, unit));
-    },
-  };
-}
-
-interface Range {
-  from: number;
-  count: number;
-}
-interface Loaded {
-  array: WebGLVertexArrayObject | null;
-  buffer: WebGLBuffer | null;
-  ranges: Record<Pass, Range[]>;
-}
 
 /** The directions of the screen, for a camera or a light. */
 function basisOf(yaw: number, pitch: number): { right: Vector; up: Vector; toward: Vector } {
@@ -192,12 +134,23 @@ function basisOf(yaw: number, pitch: number): { right: Vector; up: Vector; towar
 export type Painter = ReturnType<typeof createPainter>;
 
 export function createPainter(gl: WebGL2RenderingContext) {
-  const world = programOf(gl, WORLD_VERTEX, WORLD_FRAGMENT);
-  const shadow = programOf(gl, WORLD_VERTEX, SHADOW_FRAGMENT);
+  const world = {
+    still: programOf(gl, WORLD_VERTEX.still, WORLD_FRAGMENT.still),
+    moving: programOf(gl, WORLD_VERTEX.moving, WORLD_FRAGMENT.moving),
+  };
+  const shadow = {
+    still: programOf(gl, WORLD_VERTEX.still, SHADOW_STILL_FRAGMENT),
+    moving: programOf(gl, WORLD_VERTEX.moving, SHADOW_FRAGMENT),
+  };
   const sky = programOf(gl, SCREEN_VERTEX, SKY_FRAGMENT);
-  const card = programOf(gl, CARD_VERTEX, CARD_FRAGMENT);
+  const card = {
+    sky: programOf(gl, CARD_VERTEX, CARD_FRAGMENT.sky),
+    world: programOf(gl, CARD_VERTEX, CARD_FRAGMENT.world),
+  };
+  const backdrop = programOf(gl, SCREEN_VERTEX, BACKDROP_FRAGMENT);
   const dot = programOf(gl, DOT_VERTEX, DOT_FRAGMENT);
   const blur = programOf(gl, SCREEN_VERTEX, BLUR_FRAGMENT);
+  const paper = programOf(gl, SCREEN_VERTEX, PAPER_FRAGMENT);
   const final = programOf(gl, SCREEN_VERTEX, FINAL_FRAGMENT);
 
   const arrayOf = (buffer: WebGLBuffer | null, parts: readonly number[]) => {
@@ -214,12 +167,14 @@ export function createPainter(gl: WebGL2RenderingContext) {
     gl.bindVertexArray(null);
     return array;
   };
-  const shapesOf = (): Loaded => {
-    const buffer = gl.createBuffer();
-    return { buffer, array: arrayOf(buffer, PARTS), ranges: { solid: [], decal: [], glow: [] } };
-  };
-  const pieces = shapesOf();
-  const live = shapesOf();
+  const poolsOf = (usage: number): Record<Pass, Pool> => ({
+    still: new Pool(gl, usage),
+    moving: new Pool(gl, usage),
+    decal: new Pool(gl, usage),
+    glow: new Pool(gl, usage),
+  });
+  const pieces = poolsOf(gl.STATIC_DRAW);
+  const live = poolsOf(gl.DYNAMIC_DRAW);
   const cardBuffer = gl.createBuffer();
   const cardArray = arrayOf(cardBuffer, [4, 4, 4]);
   const noArray = gl.createVertexArray();
@@ -252,7 +207,12 @@ export function createPainter(gl: WebGL2RenderingContext) {
   const shadowMap = depthOf(SHADOW_SIZE, SHADOW_SIZE, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
   const shadowTarget = targetOf([], shadowMap);
-  let hasShadows = false;
+  /** The last walls and shadows are still good. */
+  let isFresh = false;
+  let lastMood: Mood | undefined;
+  let lastView = '';
+  let lastLive: Mesh | undefined;
+  let skyAge = 0;
 
   let screen: ReturnType<typeof screenOf> | undefined;
   const screenOf = (width: number, height: number) => {
@@ -261,81 +221,59 @@ export function createPainter(gl: WebGL2RenderingContext) {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, wide, high, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
       return texture;
     };
-    const color = plain(width, height);
-    const emit = plain(width, height);
-    const depth = depthOf(width, height, gl.NEAREST);
-    const target = targetOf([color, emit], depth);
+    const layer = () => {
+      const [color, emit, depth] = [plain(width, height), plain(width, height), depthOf(width, height, gl.NEAREST)];
+      return { color, emit, depth, target: targetOf([color, emit], depth) };
+    };
+    /** `walls` keeps what does not move, and `all` has the whole frame. */
+    const [walls, all] = [layer(), layer()];
+    const back = { width: Math.round(width * SKY_PART), height: Math.round(height * SKY_PART) };
+    const backColor = plain(back.width, back.height);
     // The light spreads in two sizes: near the lamp, then far from it. Each size has a pass for each direction.
     const blurs = [4, 4, 12, 12].map((part) => {
       const size = { width: Math.max(1, Math.round(width / part)), height: Math.max(1, Math.round(height / part)) };
       const texture = plain(size.width, size.height);
       return { ...size, texture, target: targetOf([texture]) };
     });
-    return { width, height, color, emit, depth, target, blurs };
+    const grain = plain(width, height);
+    const grainTarget = targetOf([grain]);
+    gl.viewport(0, 0, width, height);
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    paper.use();
+    paper.vector('uSize', width, height);
+    gl.bindVertexArray(noArray);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.deleteFramebuffer(grainTarget);
+    return {
+      width,
+      height,
+      walls,
+      all,
+      grain,
+      back: { ...back, color: backColor, target: targetOf([backColor]) },
+      blurs,
+    };
   };
   const fit = (width: number, height: number) => {
     if (screen?.width === width && screen.height === height) return screen;
     if (screen) {
-      for (const { texture, target } of screen.blurs) {
+      const { walls, all, back, blurs } = screen;
+      for (const { color, emit, depth, target } of [walls, all]) {
+        for (const texture of [color, emit, depth]) gl.deleteTexture(texture);
+        gl.deleteFramebuffer(target);
+      }
+      for (const { texture, target } of blurs) {
         gl.deleteTexture(texture);
         gl.deleteFramebuffer(target);
       }
-      for (const texture of [screen.color, screen.emit, screen.depth]) gl.deleteTexture(texture);
-      gl.deleteFramebuffer(screen.target);
+      gl.deleteTexture(screen.grain);
+      gl.deleteTexture(back.color);
+      gl.deleteFramebuffer(back.target);
     }
+    isFresh = false;
+    lastMood = undefined;
     return (screen = screenOf(width, height));
-  };
-
-  const load = (shapes: Loaded, meshes: readonly Mesh[], usage: number) => {
-    const size = meshes.reduce((sum, mesh) => sum + PASSES.reduce((part, pass) => part + mesh[pass].length, 0), 0);
-    const data = new Float32Array(size);
-    let from = 0;
-    // All the full parts come first, then the ones with a clear part: pieces that do not move are one draw.
-    for (const pass of PASSES)
-      shapes.ranges[pass] = meshes.map((mesh) => {
-        const list = mesh[pass];
-        data.set(list, from);
-        const range = { from: from / STRIDE, count: list.length / STRIDE };
-        from += list.length;
-        return range;
-      });
-    gl.bindBuffer(gl.ARRAY_BUFFER, shapes.buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, data, usage);
-  };
-
-  const put = (
-    program: Program,
-    shapes: Loaded,
-    pass: Pass,
-    parts: readonly Part[],
-    isWanted: (part: Part) => boolean = () => true,
-  ) => {
-    gl.bindVertexArray(shapes.array);
-    let run: (Range & { part: Part; key: string }) | undefined;
-    const flush = () => {
-      if (!run || run.count === 0) return;
-      const { part } = run;
-      program.vector('uPush', ...part.push);
-      program.vector('uPiece', ...part.middle);
-      program.number('uScale', part.scale);
-      program.number('uDrop', part.drop);
-      program.number('uAlpha', part.alpha);
-      program.number('uLight', part.light);
-      gl.drawArrays(gl.TRIANGLES, run.from, run.count);
-    };
-    shapes.ranges[pass].forEach((range, index) => {
-      const part = parts[index];
-      if (!part || part.alpha <= 0 || range.count === 0 || !isWanted(part)) return;
-      const { drop, push, scale, middle, alpha, light } = part;
-      // The middle counts only for a piece that changes its size.
-      const key = [drop, ...push, scale, alpha, light, ...(scale === 1 ? [] : middle)].join();
-      if (run && run.key === key && run.from + run.count === range.from) run.count += range.count;
-      else {
-        flush();
-        run = { ...range, part, key };
-      }
-    });
-    flush();
   };
 
   let atlas: WebGLTexture | null = null;
@@ -370,38 +308,77 @@ export function createPainter(gl: WebGL2RenderingContext) {
     return texture;
   };
 
-  const putCards = (cards: readonly Card[], { width, height, mood }: Frame) => {
+  const putCards = (program: Program, cards: readonly Card[], { width, height, mood }: Frame) => {
     if (cards.length === 0) return;
-    const data = cards.flatMap(({ box, isFlipped, tint, alpha, paint, soft, from, ...at }) => {
+    const data = new Float32Array(cards.length * 6 * 12);
+    let at = 0;
+    for (const { box, isFlipped, tint, alpha, paint, soft, from, ...place } of cards) {
       const [u, v, wide, high] = box as [number, number, number, number];
-      return [
-        [0, 0],
-        [1, 0],
-        [1, 1],
-        [0, 0],
-        [1, 1],
-        [0, 1],
-      ].flatMap(([a, b]) => [
-        ((at.x + a! * at.width) / width) * 2 - 1,
-        1 - ((at.y + b! * at.height) / height) * 2,
-        u + (isFlipped ? 1 - a! : a!) * wide,
-        v + b! * high,
-        ...tint,
-        alpha,
-        a!,
-        PAINT[paint],
-        SOFT[soft ?? 'none'],
-        from === 'atlas' ? 1 : 0,
-      ]);
-    });
-    card.use();
-    card.texture('uSkyAtlas', 0, skyAtlas);
-    card.texture('uAtlas', 1, atlas);
-    card.vector('uShadeC', ...mood.shade);
+      for (const [a, b] of CARD_CORNERS) {
+        data[at++] = ((place.x + a * place.width) / width) * 2 - 1;
+        data[at++] = 1 - ((place.y + b * place.height) / height) * 2;
+        data[at++] = u + (isFlipped ? 1 - a : a) * wide;
+        data[at++] = v + b * high;
+        data[at++] = tint[0];
+        data[at++] = tint[1];
+        data[at++] = tint[2];
+        data[at++] = alpha;
+        data[at++] = a;
+        data[at++] = PAINT[paint];
+        data[at++] = SOFT[soft ?? 'none'];
+        data[at++] = from === 'atlas' ? 1 : 0;
+      }
+    }
+    program.use();
+    program.texture('uSkyAtlas', 0, skyAtlas);
+    program.texture('uAtlas', 1, atlas);
+    program.vector('uShadeC', ...mood.shade);
     gl.bindBuffer(gl.ARRAY_BUFFER, cardBuffer);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.DYNAMIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
     gl.bindVertexArray(cardArray);
     gl.drawArrays(gl.TRIANGLES, 0, cards.length * 6);
+  };
+
+  /** The sky and what is behind the world, in their small picture. */
+  const drawSky = (frame: Frame, { back }: NonNullable<typeof screen>) => {
+    const { mood, camera, width, height, time } = frame;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, back.target);
+    gl.viewport(0, 0, back.width, back.height);
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    sky.use();
+    gl.bindVertexArray(noArray);
+    sky.vector('uTop', ...mood.top);
+    sky.vector('uMid', ...mood.mid);
+    sky.vector('uLow', ...mood.low);
+    sky.vector('uDisc', ...mood.disc);
+    sky.vector('uAt', ...mood.at, mood.size);
+    sky.number('uStars', mood.stars);
+    sky.number('uTime', time);
+    sky.number('uRatio', width / height);
+    sky.number('uNight', mood.night);
+    sky.number('uYaw', camera.yaw);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.enable(gl.BLEND);
+    // What is in front of the moon hides its light too: the light is in the alpha.
+    gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);
+    putCards(card.sky, frame.behind(), frame);
+    gl.disable(gl.BLEND);
+  };
+
+  /** Copies the walls that the last frames kept: their color, their light, and their depth. */
+  const copyWalls = ({ walls, all, width, height }: NonNullable<typeof screen>) => {
+    const copy = (mask: number) => gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, mask, gl.NEAREST);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, walls.target);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, all.target);
+    gl.readBuffer(gl.COLOR_ATTACHMENT0);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.NONE]);
+    copy(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.readBuffer(gl.COLOR_ATTACHMENT1);
+    gl.drawBuffers([gl.NONE, gl.COLOR_ATTACHMENT1]);
+    copy(gl.COLOR_BUFFER_BIT);
+    gl.readBuffer(gl.COLOR_ATTACHMENT0);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
   };
 
   return {
@@ -413,10 +390,12 @@ export function createPainter(gl: WebGL2RenderingContext) {
       skyAtlas = pictureOf(pictures.sky);
       walls = layersOf(pictures.walls, pictures.size, pictures.layers);
     },
-    /** The shapes of the pieces. They stay in the graphics chip until the next call. */
-    setMeshes(meshes: readonly Mesh[]) {
-      load(pieces, meshes, gl.STATIC_DRAW);
-      hasShadows = false;
+    /** The shape of a piece. It stays in the graphics chip until the next call with the same number. */
+    setPiece(id: number, mesh: Mesh | undefined) {
+      for (const pass of PASSES)
+        if (mesh) pieces[pass].set(id, mesh[pass]);
+        else pieces[pass].delete(id);
+      isFresh = false;
     },
     draw(frame: Frame) {
       const { camera, mood, pixels, time, width, height, reach, parts } = frame;
@@ -424,8 +403,15 @@ export function createPainter(gl: WebGL2RenderingContext) {
         width: Math.round(pixels.width * frame.detail),
         height: Math.round(pixels.height * frame.detail),
       };
-      const { target, color, emit, depth, blurs } = fit(inner.width, inner.height);
-      load(live, [frame.live], gl.DYNAMIC_DRAW);
+      const now = fit(inner.width, inner.height);
+      const { all, blurs } = now;
+      if (frame.live !== lastLive) for (const pass of PASSES) live[pass].set(0, frame.live[pass]);
+      lastLive = frame.live;
+      const { yaw, pitch, size, y, middle } = camera;
+      const viewKey = [yaw, pitch, size, y, ...middle, width, height, reach, frame.snow].join();
+      if (mood !== lastMood || viewKey !== lastView) isFresh = false;
+      lastView = viewKey;
+      const canKeep = frame.isStill && isFresh;
       const view = basisOf(camera.yaw, camera.pitch);
       // The light turns with the camera: each side of the block has its turn in the sun.
       const light = basisOf(camera.yaw + mood.lean[0], mood.lean[1]);
@@ -456,12 +442,28 @@ export function createPainter(gl: WebGL2RenderingContext) {
         program.texture('uAtlas', 0, atlas);
       };
 
-      gl.disable(gl.CULL_FACE);
+      const lightWorld = (program: Program) => {
+        aimAtWorld(program, view, viewScale);
+        program.texture('uMats', 1, walls, gl.TEXTURE_2D_ARRAY);
+        program.texture('uShadow', 2, shadowMap);
+        program.vector('uSun', ...mood.sun);
+        program.vector('uSky', ...mood.sky);
+        program.vector('uGround', ...mood.ground);
+        program.vector('uFog', ...mood.fog);
+        program.vector('uLow', ...mood.low);
+        program.vector('uTop', ...mood.top);
+        program.number('uNight', mood.night);
+        program.number('uSnow', frame.snow);
+        program.number('uBase', frame.base);
+      };
+      const isFull = ({ alpha }: Part) => alpha > 0.99;
+      const isFaint = ({ alpha }: Part) => alpha <= 0.99;
+
+      gl.disable(gl.BLEND);
       gl.enable(gl.DEPTH_TEST);
       gl.depthFunc(gl.LEQUAL);
       gl.depthMask(true);
-      gl.disable(gl.BLEND);
-      if (!hasShadows || !frame.isStill) {
+      if (!canKeep) {
         gl.activeTexture(gl.TEXTURE2);
         gl.bindTexture(gl.TEXTURE_2D, null);
         gl.bindFramebuffer(gl.FRAMEBUFFER, shadowTarget);
@@ -469,67 +471,64 @@ export function createPainter(gl: WebGL2RenderingContext) {
         gl.clear(gl.DEPTH_BUFFER_BIT);
         gl.enable(gl.POLYGON_OFFSET_FILL);
         gl.polygonOffset(1.5, 2);
-        aimAtWorld(shadow, light, lightScale);
-        put(shadow, pieces, 'solid', parts);
+        gl.enable(gl.CULL_FACE);
+        aimAtWorld(shadow.still, light, lightScale);
+        pieces.still.draw(shadow.still, parts, isSolid);
+        gl.disable(gl.CULL_FACE);
+        aimAtWorld(shadow.moving, light, lightScale);
+        pieces.moving.draw(shadow.moving, parts, isSolid);
         gl.disable(gl.POLYGON_OFFSET_FILL);
-        hasShadows = true;
       }
 
-      gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+      skyAge++;
+      if (!frame.isStill || mood !== lastMood || skyAge >= SKY_FRAMES) {
+        drawSky(frame, now);
+        skyAge = 0;
+      }
+      lastMood = mood;
+
+      gl.enable(gl.DEPTH_TEST);
+      if (!canKeep) {
+        // A frame that moves draws its walls at their place: a copy would cost more than it saves.
+        gl.bindFramebuffer(gl.FRAMEBUFFER, frame.isStill ? now.walls.target : all.target);
+        gl.viewport(0, 0, inner.width, inner.height);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        gl.enable(gl.CULL_FACE);
+        lightWorld(world.still);
+        pieces.still.draw(world.still, parts, isFull);
+        gl.disable(gl.CULL_FACE);
+        isFresh = frame.isStill;
+      }
+      if (frame.isStill) copyWalls(now);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, all.target);
       gl.viewport(0, 0, inner.width, inner.height);
-      gl.clearColor(0, 0, 0, 0);
-      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      gl.disable(gl.DEPTH_TEST);
+
+      lightWorld(world.moving);
+      world.moving.number('uCut', 0.5);
+      pieces.moving.draw(world.moving, parts, isFull);
+      live.moving.draw(world.moving);
+      // The sky comes after what is full: the chip paints it only where nothing hides it.
       gl.depthMask(false);
-      sky.use();
+      backdrop.use();
+      backdrop.texture('uBack', 3, now.back.color);
       gl.bindVertexArray(noArray);
-      sky.vector('uTop', ...mood.top);
-      sky.vector('uMid', ...mood.mid);
-      sky.vector('uLow', ...mood.low);
-      sky.vector('uDisc', ...mood.disc);
-      sky.vector('uAt', ...mood.at, mood.size);
-      sky.number('uStars', mood.stars);
-      sky.number('uTime', time);
-      sky.number('uRatio', width / height);
-      sky.number('uNight', mood.night);
-      sky.number('uYaw', camera.yaw);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+
       gl.enable(gl.BLEND);
       // The alpha of the second result is the part of the ink: what comes in front takes it away.
       gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);
-      putCards(frame.behind, frame);
-
-      gl.enable(gl.DEPTH_TEST);
+      world.moving.use();
+      world.moving.number('uCut', 0.02);
+      pieces.decal.draw(world.moving, parts, isFull);
+      live.decal.draw(world.moving);
       gl.depthMask(true);
-      gl.disable(gl.BLEND);
-      aimAtWorld(world, view, viewScale);
-      world.texture('uMats', 1, walls, gl.TEXTURE_2D_ARRAY);
-      world.texture('uShadow', 2, shadowMap);
-      world.vector('uSun', ...mood.sun);
-      world.vector('uSky', ...mood.sky);
-      world.vector('uGround', ...mood.ground);
-      world.vector('uFog', ...mood.fog);
-      world.vector('uLow', ...mood.low);
-      world.vector('uTop', ...mood.top);
-      world.number('uNight', mood.night);
-      world.number('uSnow', frame.snow);
-      world.number('uBase', frame.base);
-      const isFull = ({ alpha }: Part) => alpha > 0.99;
-      const isFaint = ({ alpha }: Part) => alpha <= 0.99;
-      world.number('uCut', 0.5);
-      put(world, pieces, 'solid', parts, isFull);
-      put(world, live, 'solid', [REST]);
-      gl.enable(gl.BLEND);
+      pieces.still.draw(world.moving, parts, isFaint);
+      pieces.moving.draw(world.moving, parts, isFaint);
       gl.depthMask(false);
-      world.number('uCut', 0.02);
-      put(world, pieces, 'decal', parts, isFull);
-      put(world, live, 'decal', [REST]);
-      gl.depthMask(true);
-      put(world, pieces, 'solid', parts, isFaint);
-      gl.depthMask(false);
-      put(world, pieces, 'decal', parts, isFaint);
-      put(world, pieces, 'glow', parts);
-      put(world, live, 'glow', [REST]);
+      pieces.decal.draw(world.moving, parts, isFaint);
+      pieces.glow.draw(world.moving, parts);
+      live.glow.draw(world.moving);
       if (frame.air.count > 0) {
         aim(dot, view, viewScale);
         gl.bindVertexArray(noArray);
@@ -541,12 +540,12 @@ export function createPainter(gl: WebGL2RenderingContext) {
         gl.drawArrays(gl.TRIANGLES, 0, frame.air.count * 6);
       }
       gl.disable(gl.DEPTH_TEST);
-      putCards(frame.inFront, frame);
+      putCards(card.world, frame.inFront, frame);
       gl.disable(gl.BLEND);
 
       gl.bindVertexArray(noArray);
       blur.use();
-      let source = emit;
+      let source = all.emit;
       blurs.forEach((step, index) => {
         gl.bindFramebuffer(gl.FRAMEBUFFER, step.target);
         gl.viewport(0, 0, step.width, step.height);
@@ -559,11 +558,12 @@ export function createPainter(gl: WebGL2RenderingContext) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, pixels.width, pixels.height);
       final.use();
-      final.texture('uColor', 0, color);
-      final.texture('uEmit', 1, emit);
-      final.texture('uDepth', 2, depth);
+      final.texture('uColor', 0, all.color);
+      final.texture('uEmit', 1, all.emit);
+      final.texture('uDepth', 2, all.depth);
       final.texture('uBloom', 3, blurs[1]!.texture);
       final.texture('uBloom2', 4, blurs[3]!.texture);
+      final.texture('uPaper', 5, now.grain);
       final.vector('uPx', 1 / inner.width, 1 / inner.height);
       final.number('uCell', width / (camera.size * inner.width));
       final.number('uRange', DEPTH);

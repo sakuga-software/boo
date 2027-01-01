@@ -8,9 +8,12 @@ import { GROUND, islandOf } from './engine/island';
 import { japan } from './japan';
 import { atlas } from './japan/look';
 import { MODE } from './engine/mode';
-import { AT, STRIDE, type Mesh } from './engine/painter';
+import { createPace } from './engine/pace';
 import { LAYER } from './engine/pen';
-import { sightOf } from './engine/walls';
+import type { Surroundings } from './engine/realm';
+import { createShapes, GROUND_ID } from './engine/shapes';
+import { PASSES, SCALE, STRIDE, type Batch, type Mesh } from './engine/vertex';
+import { hides, sightOf } from './engine/walls';
 import { hourOf, moodAt, seasonOf, SEASONS } from './engine/weather';
 
 const LINES = [32, 140, 2_700, 18, 410, 900, 75, 260, 55, 1_300, 180, 12, 6_600, 90, 520, 1_100, 300];
@@ -34,17 +37,60 @@ const usedIn = ({ bodies }: World) => {
   const used = new Set(bodies.flatMap(({ cells }) => cells.map((cell) => keyOf(...cell))));
   return (...cell: Cell) => used.has(keyOf(...cell));
 };
-const meshesOf = (world: World, season: (typeof SEASONS)[number] = 'spring') =>
-  japan.meshes(world.bodies, world.plan, usedIn(world), season, ({ kind }) => OUT[kind]);
+const aroundOf = (world: World): Surroundings => {
+  const sights = world.bodies.flatMap((body) => sightOf(body, world.plan, OUT[body.kind]) ?? []);
+  const names = new Set<string>();
+  return {
+    used: usedIn(world),
+    hides: (box, height) => hides(sights, box, height),
+    isFirst: (name) => !names.has(name) && names.add(name) !== undefined,
+  };
+};
+/** The pieces, then the garden. */
+const meshesOf = (world: World, season: (typeof SEASONS)[number] = 'spring') => {
+  const around = aroundOf(world);
+  return [
+    ...world.bodies.map((body) => japan.pieceMesh(body, around, world.plan, season)),
+    japan.groundMesh(world.plan, season),
+  ];
+};
+
+/** The vertices as the chip reads them. */
+function verticesOf(batch: Batch) {
+  const { data } = batch;
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  return Array.from({ length: batch.vertices }, (_, index) => {
+    const at = index * STRIDE;
+    const float = (place: number) => view.getFloat32(at + place * 4, true);
+    return {
+      at: [float(0), float(1), float(2)],
+      texture: [float(3), float(4)],
+      normal: [20, 21, 22].map((place) => view.getInt8(at + place) / 127),
+      layer: view.getInt8(at + 23),
+      color: [24, 25, 26].map((place) => (view.getUint8(at + place) / 255) * SCALE.color),
+      mode: view.getUint8(at + 28),
+      push: view.getUint8(at + 29) / 255,
+    };
+  });
+}
 
 function assertGood(mesh: Mesh, label: string): void {
-  for (const list of [mesh.solid, mesh.decal, mesh.glow]) {
-    assert.equal(list.length % (3 * STRIDE), 0, label);
-    assert.ok(list.every(Number.isFinite), `${label}: a wrong number`);
-    for (let at = 0; at < list.length; at += STRIDE) {
-      if (list[at + AT.layer] !== LAYER.picture) continue;
-      for (const part of [list[at + AT.texture]!, list[at + AT.texture + 1]!])
-        assert.ok(part >= 0 && part <= 1, `${label}: out of the picture`);
+  for (const pass of PASSES) {
+    const vertices = verticesOf(mesh[pass]);
+    const order = mesh[pass].indices();
+    assert.equal(order.length % 3, 0, label);
+    assert.ok(
+      order.every((index) => index < vertices.length),
+      `${label}: a corner that is not there`,
+    );
+    for (const { at, texture, layer, mode } of vertices) {
+      assert.ok([...at, ...texture].every(Number.isFinite), `${label}: a wrong number`);
+      if (pass === 'still') assert.equal(mode, MODE.solid, `${label}: a part that moves is with the walls`);
+      if (layer === LAYER.picture)
+        assert.ok(
+          texture.every((part) => part >= 0 && part <= 1),
+          `${label}: out of the picture`,
+        );
     }
   }
 }
@@ -78,8 +124,20 @@ test('the pictures of an atlas are in it, and they do not overlap', () => {
   }
 });
 
-/** Does a line meet a triangle of this mesh, after its start? */
-function meets(mesh: readonly number[], from: readonly number[], way: readonly number[]): boolean {
+type Triangle = readonly (readonly number[])[];
+/** The triangles of the walls and the roofs, with the piece at its place. */
+function trianglesOf({ still }: Mesh, axis: 0 | 1 | 2 = 0, push = 0): Triangle[] {
+  const corners = verticesOf(still).map((vertex) =>
+    vertex.at.map((value, side) => (side === axis ? value + vertex.push * push : value)),
+  );
+  const order = still.indices();
+  return Array.from({ length: order.length / 3 }, (_, index) =>
+    [0, 1, 2].map((corner) => corners[order[index * 3 + corner]!]!),
+  );
+}
+
+/** Does a line meet one of these triangles, after its start? */
+function meets(triangles: readonly Triangle[], from: readonly number[], way: readonly number[]): boolean {
   const minus = (a: readonly number[], b: readonly number[]) => a.map((value, axis) => value - b[axis]!);
   const cross = (a: readonly number[], b: readonly number[]) => [
     a[1]! * b[2]! - a[2]! * b[1]!,
@@ -87,20 +145,17 @@ function meets(mesh: readonly number[], from: readonly number[], way: readonly n
     a[0]! * b[1]! - a[1]! * b[0]!,
   ];
   const dot = (a: readonly number[], b: readonly number[]) => a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!;
-  for (let at = 0; at < mesh.length; at += 3 * STRIDE) {
-    if (mesh[at + AT.mode] !== MODE.solid) continue;
-    const [a, b, c] = [0, 1, 2].map((corner) => mesh.slice(at + corner * STRIDE, at + corner * STRIDE + 3));
+  return triangles.some(([a, b, c]) => {
     const [ab, ac] = [minus(b!, a!), minus(c!, a!)];
     const side = cross(way, ac);
     const size = dot(ab, side);
-    if (Math.abs(size) < 1e-9) continue;
+    if (Math.abs(size) < 1e-9) return false;
     const start = minus(from, a!);
     const u = dot(start, side) / size;
     const turned = cross(start, ab);
     const v = dot(way, turned) / size;
-    if (u >= 0 && v >= 0 && u + v <= 1 && dot(ac, turned) / size > 0.03) return true;
-  }
-  return false;
+    return u >= 0 && v >= 0 && u + v <= 1 && dot(ac, turned) / size > 0.03;
+  });
 }
 
 test('no roof and no wall hides a mark that the cubes alone show', () => {
@@ -119,13 +174,9 @@ test('no roof and no wall hides a mark that the cubes alone show', () => {
         }
         return false;
       };
-      const shapes = meshesOf(world).map(({ solid }, index) => {
+      const shapes = meshesOf(world).map((mesh, index) => {
         const body = world.bodies[index];
-        if (!body) return solid;
-        const moved = [...solid];
-        const push = OUT[body.kind] * body.side.end;
-        for (let at = 0; at < moved.length; at += STRIDE) moved[at + body.side.axis]! += moved[at + AT.push]! * push;
-        return moved;
+        return body ? trianglesOf(mesh, body.side.axis, OUT[body.kind] * body.side.end) : trianglesOf(mesh);
       });
       for (const body of world.bodies) {
         const sight = sightOf(body, world.plan, OUT[body.kind]);
@@ -148,18 +199,12 @@ test('everything in the garden stands on the island, for each size of the buildi
     for (let seed = 0; seed < 8; seed++) {
       const plan = new Plan(n, seed);
       const island = islandOf(plan);
-      const empty: World['bodies'] = [];
-      const [garden] = japan.meshes(
-        empty,
-        plan,
-        () => false,
-        'spring',
-        () => 0,
-      );
-      const { solid } = garden!;
-      for (let at = 0; at < solid.length; at += 6 * STRIDE) {
-        const [x, y, z] = [solid[at]!, solid[at + 1]!, solid[at + 2]!];
-        if (solid[at + AT.mode] !== MODE.card || Math.abs(y - GROUND) > 1e-6) continue;
+      const feet = verticesOf(japan.groundMesh(plan, 'spring').moving);
+      // A card has 4 corners, which have the same place: its foot.
+      for (let index = 0; index < feet.length; index += 4) {
+        const { at, mode } = feet[index]!;
+        const [x, y, z] = at as [number, number, number];
+        if (mode !== MODE.card || Math.abs(y - GROUND) > 1e-6) continue;
         count++;
         const [dx, dz] = [x - island.middle, z - island.middle];
         const edge = island.radius(Math.atan2(dz, dx));
@@ -201,4 +246,89 @@ test('the files of a world have the sizes that the chip expects', () => {
     assert.equal(png.readUInt32BE(16), 2_048, `${name}: the width`);
     assert.ok(png.length < 1_500_000, `${name}: ${png.length} bytes`);
   }
+});
+
+/** The numbers of the pieces that got a shape since the last call. */
+function recorder() {
+  let made: number[] = [];
+  let gone: number[] = [];
+  const shapes = createShapes(japan, { setPiece: (id, mesh) => (mesh ? made : gone).push(id) });
+  return (world: World) => {
+    [made, gone] = [[], []];
+    const isChanged = shapes.watch(world, 'spring');
+    while (shapes.work(1_000));
+    return { isChanged, made, gone, idOf: shapes.idOf };
+  };
+}
+
+test('a change of one piece makes only the shapes that it touches', () => {
+  const world = createWorld(items(50), { width: 390, height: 420 });
+  const update = recorder();
+  const first = update(world);
+  assert.equal(first.made.length, world.bodies.length + 1);
+  assert.ok(first.made.includes(GROUND_ID));
+  assert.deepEqual(update(world).made, [], 'nothing changed');
+  const body = world.bodies.find(({ kind }) => kind === 'progress')!;
+  body.kind = 'merged';
+  const second = update(world);
+  assert.ok(second.made.includes(second.idOf(body)!));
+  assert.ok(second.made.length < 6, `${second.made.length} shapes for one piece`);
+});
+
+test('a shape that was not made again is the shape that the block needs now', () => {
+  const world = createWorld(items(40), { width: 390, height: 420 });
+  const kept = new Map<number, Mesh>();
+  const shapes = createShapes(japan, { setPiece: (id, mesh) => (mesh ? kept.set(id, mesh) : kept.delete(id)) });
+  const finish = (of: typeof shapes, now: World) => {
+    of.watch(now, 'spring');
+    while (of.work(1_000));
+  };
+  finish(shapes, world);
+  // A piece on the top leaves: its neighbors get a roof or a wall where it was.
+  const top = world.bodies.reduce((best, body) =>
+    Math.max(...body.cells.map((cell) => cell[1])) > Math.max(...best.cells.map((cell) => cell[1])) ? body : best,
+  );
+  world.bodies = world.bodies.filter((body) => body !== top);
+  finish(shapes, world);
+  const fresh = new Map<number, Mesh>();
+  const again = createShapes(japan, { setPiece: (id, mesh) => mesh && fresh.set(id, mesh) });
+  finish(again, world);
+  assert.equal(kept.size, world.bodies.length + 1);
+  for (const body of world.bodies) {
+    const [old, now] = [kept.get(shapes.idOf(body)!)!, fresh.get(again.idOf(body)!)!];
+    for (const pass of PASSES) assert.deepEqual(old[pass].data, now[pass].data, `${body.key}: ${pass}`);
+  }
+});
+
+test('the corners of a full shape turn to the left of its normal, because the chip does not draw the back', () => {
+  const world = createWorld(items(30), { width: 390, height: 420 });
+  for (const mesh of meshesOf(world)) {
+    const vertices = verticesOf(mesh.still);
+    const order = mesh.still.indices();
+    const turns = new Set(Array.from({ length: order.length / 3 }, (_, at) => order.slice(at * 3, at * 3 + 3).join()));
+    for (let index = 0; index < order.length; index += 3) {
+      // The rock has the two sides.
+      if (turns.has([order[index], order[index + 2], order[index + 1]].join())) continue;
+      const [a, b, c] = [0, 1, 2].map((corner) => vertices[order[index + corner]!]!);
+      const [ab, ac] = [b!, c!].map((corner) => corner.at.map((value, axis) => value - a!.at[axis]!));
+      const normal = [
+        ab![1]! * ac![2]! - ab![2]! * ac![1]!,
+        ab![2]! * ac![0]! - ab![0]! * ac![2]!,
+        ab![0]! * ac![1]! - ab![1]! * ac![0]!,
+      ];
+      const facing = normal.reduce((sum, value, axis) => sum + value * a!.normal[axis]!, 0);
+      assert.ok(facing > -1e-4, `a wall that is not drawn: ${facing}`);
+    }
+  }
+});
+
+test('a phone that is too slow for a motion gets a smaller picture, and a fast one keeps it', () => {
+  const fast = createPace();
+  for (let frame = 0; frame < 200; frame++) fast.note(frame % 30 === 0 ? 500 : 17);
+  assert.equal(fast.detail, 1);
+  const slow = createPace();
+  for (let frame = 0; frame < 20; frame++) slow.note(33);
+  assert.equal(slow.detail, 0.8);
+  for (let frame = 0; frame < 200; frame++) slow.note(33);
+  assert.equal(slow.detail, 0.65);
 });
