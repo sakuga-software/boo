@@ -64,6 +64,7 @@ test('a file that is not a block gives none', () => {
     { ...good, version: 2 },
     { ...good, at: 'x' },
     { ...good, n: 0 },
+    { ...good, pieces: [{ ...good.pieces[0]!, cells: [[0, -2, 0]] }] },
     { ...good, pieces: [null] },
     { ...good, pieces: [{ ...good.pieces[0], kind: 'x' }] },
     { ...good, pieces: [{ ...good.pieces[0], cells: [[1, 2]] }] },

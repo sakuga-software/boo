@@ -303,8 +303,9 @@ function isHeld([x, y, z]: Cell, plan: Plan, isUsed: (...cell: Cell) => boolean)
 export function fallOf({ cells }: Place, others: readonly Place[], plan: Plan): number {
   const used = new Set(others.flatMap((other) => other.cells.map((cell) => keyOf(...cell))));
   const isUsed = (...cell: Cell) => used.has(keyOf(...cell));
+  const low = Math.min(...cells.map((cell) => cell[1]));
   let fall = 0;
-  while (!cells.some(([x, y, z]) => isHeld([x, y - fall, z], plan, isUsed))) fall++;
+  while (fall < low && !cells.some(([x, y, z]) => isHeld([x, y - fall, z], plan, isUsed))) fall++;
   return fall;
 }
 

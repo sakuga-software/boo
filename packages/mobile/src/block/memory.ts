@@ -36,7 +36,7 @@ export function saveBlock(world: World, now: Date): SavedBlock {
 
 const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0;
 const isCell = (cell: unknown): cell is Cell =>
-  Array.isArray(cell) && cell.length === 3 && cell.every((part) => Number.isInteger(part) && Math.abs(part) < 400);
+  Array.isArray(cell) && cell.length === 3 && cell.every((part) => isCount(part) && part < 400);
 
 function isPiece(piece: SavedBlock['pieces'][number] | null): boolean {
   return (

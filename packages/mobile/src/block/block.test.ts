@@ -264,6 +264,11 @@ test('a piece always finds a place where something holds it, on any block', () =
   }
 });
 
+test('a piece under the ground does not fall for ever', () => {
+  assert.ok(fallOf({ cells: [[0, -2, 0]] }, [], new Plan(4, 0)) <= 0);
+  assert.equal(fallOf({ cells: [[0, 3, 0]] }, [], new Plan(4, 0)), 3);
+});
+
 test('the pieces that wait for the person show first, and the block turns to them', () => {
   const world = createWorld(items(50), SCREEN);
   assert.deepEqual(waitingBehind(world), []);
