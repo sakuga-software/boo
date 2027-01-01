@@ -20,6 +20,7 @@ import {
   type World,
 } from './world';
 import { restoreWorld, type SavedBlock } from './memory';
+import type { Skin } from './skins';
 
 /**
  * The colors of the pieces. Blue is a pull request that moves with no help, grey a draft. The red is dark and
@@ -83,6 +84,9 @@ interface Engine {
   calm: boolean;
   finger: Point;
   arrangement: number;
+  skin: Skin;
+  /** The count of slow frames. After a few, a block that moves has no windows: they come back when it stops. */
+  slow: number;
   /** The block has the list of now, not the one that the person left. */
   synced: boolean;
   timer?: ReturnType<typeof setTimeout>;
@@ -91,6 +95,8 @@ interface Engine {
 
 /** The person sees the block as they left it, before the changes come. */
 const REPLAY_MS = 700;
+const SLOW_MS = 40;
+const SLOW_FRAMES = 4;
 /** A turned block goes back to the face where the most pieces wait for the person. */
 const FACE_MS = 5_000;
 
@@ -109,6 +115,7 @@ export function BlockView({
   onOpen,
   onHold,
   arrangement,
+  skin,
   saved,
   partial,
   onRest,
@@ -124,6 +131,7 @@ export function BlockView({
   onHold: (held: boolean) => void;
   /** A new number builds the block again, at other places. */
   arrangement: number;
+  skin: Skin;
   /** The block that the person left: it shows first, then the changes come. */
   saved: SavedBlock | undefined;
   /** The list misses some merges: a piece that is not in it stays. */
@@ -139,6 +147,8 @@ export function BlockView({
     calm: false,
     finger: [0, 0],
     arrangement: 0,
+    skin,
+    slow: 0,
     synced: false,
   });
   useEffect(() => {
@@ -152,12 +162,14 @@ export function BlockView({
       const { world } = state;
       state.frame = undefined;
       if (!world) return;
+      if (now - state.last > SLOW_MS && state.slow < SLOW_FRAMES) state.slow++;
       const dt = Math.min(0.032, Math.max(0.001, (now - state.last) / 1000));
       state.last = now;
       const moves = stepWorld(world, dt, state.calm, state.dragged);
-      setScene(sceneOf(world));
+      const isMoving = moves || state.dragged;
+      setScene(sceneOf(world, state.skin, !isMoving || state.slow < SLOW_FRAMES));
       setBehind(waitingBehind(world).length);
-      if (moves || state.dragged) state.frame = requestAnimationFrame(step);
+      if (isMoving) state.frame = requestAnimationFrame(step);
       else if (state.synced) state.onRest?.(world);
     };
     state.frame = requestAnimationFrame(step);
@@ -209,6 +221,12 @@ export function BlockView({
     const timer = setTimeout(sync, wait);
     return () => clearTimeout(timer);
   }, [items, width, height, arrangement, saved, partial, run]);
+
+  useEffect(() => {
+    if (engine.current.skin === skin) return;
+    engine.current.skin = skin;
+    run();
+  }, [skin, run]);
 
   const start = ({ nativeEvent }: GestureResponderEvent) => {
     engine.current.finger = [nativeEvent.pageX, nativeEvent.pageY];
@@ -276,8 +294,9 @@ export function BlockView({
       >
         <View pointerEvents="none" style={StyleSheet.absoluteFill}>
           <Svg width={width} height={height}>
-            {scene.shapes.map((shape) => (
-              <ShapePath key={shape.id} shape={shape} scheme={palette.scheme} />
+            {scene.shapes.map((shape, index) => (
+              // The order changes at each turn. With the index as the key, a frame makes and destroys no native view.
+              <ShapePath key={index} shape={shape} scheme={palette.scheme} />
             ))}
           </Svg>
         </View>

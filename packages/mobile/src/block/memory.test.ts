@@ -61,7 +61,7 @@ test('a file that is not a block gives none', () => {
   const good = saveBlock(createWorld(items(2), SCREEN), NOW);
   assert.ok(parseBlock(JSON.stringify(good)));
   const bad = [
-    { ...good, version: 1 },
+    { ...good, version: 2 },
     { ...good, at: 'x' },
     { ...good, n: 0 },
     { ...good, pieces: [null] },
