@@ -3,7 +3,9 @@
   "compilerOptions": {
     "strict": true,
     // The app runs in React Native: no type of Node. Only the tests load them (tsconfig.test.json).
-    "types": []
+    "types": [],
+    // `@/` is `src/`: a file uses it for another part of the app, and a relative path for its own part.
+    "paths": { "@/*": ["./src/*"] }
   },
   "include": ["**/*.ts", "**/*.tsx", ".expo/types/**/*.ts", "expo-env.d.ts"],
   "exclude": ["**/*.test.ts", "node_modules", "ios", "android"]

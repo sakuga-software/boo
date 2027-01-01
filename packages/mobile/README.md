@@ -8,6 +8,21 @@ the relay, the list of the pull requests, the details of each one, and the setti
 - Bundle id and Android package: `dev.sakuga.boo`.
 - EAS project under the `sakuga-software` account. Updates use the fingerprint runtime policy.
 
+## The files
+
+```
+src/
+  app/         the routes of Expo Router: each file only names its screen
+  features/    one folder for each subject, with its screens, its state, its logic and its tests
+    activity/  block/  day/  pulls/  push/  quiet/  relay/  settings/
+  navigation/  the tab bar
+  ui/          the parts that any screen can use: the colors, the icons, the cards, the buttons
+  config/      the tests of the configuration files
+```
+
+`features/pulls` has a folder for each part: `list`, `detail`, `read`, `jobs`, `merge`, and `state` for what comes from the relay.
+A file uses a relative path in its own feature, and `@/` (which is `src/`) for the rest of the app.
+
 ## Run it on a computer
 
 From the root of the repository:
@@ -80,13 +95,13 @@ BOO_RELAY_URL=http://localhost:4621 pnpm ios
   takes the organization.
 
 A tap on **Sign out** or on **Use this relay** that comes before the screen renders the first one sends
-nothing more (`signOutOnce` in `src/relay/sign-out.ts`, `relayChanger` in `src/relay/change-relay.ts`).
+nothing more (`signOutOnce` in `src/features/relay/sign-out.ts`, `relayChanger` in `src/features/relay/change-relay.ts`).
 The change of relay signs out of the session of the state after the check of the new relay, not before
 it: the session can end during that check.
 
 ## The block
 
-The first tab shows all the pull requests as one block (`src/block`), and the **List** tab shows them as rows.
+The first tab shows all the pull requests as one block (`src/features/block`), and the **List** tab shows them as rows.
 
 - **A piece is a pull request.** Red needs you, green can merge, blue moves with no help, grey is a draft, purple is
   merged. The red pieces stick out the most. A blue piece is brighter with a commit of the last hour, and darker with
@@ -110,18 +125,17 @@ The first tab shows all the pull requests as one block (`src/block`), and the **
 - **A piece grows in the plan** (`layout.ts`). It does not come with its shape: it starts where a ray from the camera can
   see it from one of the four points of view, so a turn always shows it. Then it grows cube by cube where the plan needs
   it. Of about 40 tries, the block keeps the best one. No cell that shows is a hole.
-- **The skins** (`skins.ts`, `mesh.ts`) dress the pieces. Cubes is the default, with no detail. Haunted, Medieval and
+- **The skins** (`cubes/looks.ts`, `cubes/mesh.ts`) dress the pieces. Cubes is the default, with no detail. Haunted, Medieval and
   Cyberpunk have each a picture with their walls, windows and objects, and rules: a roof where nothing is above, a balcony
   or a window on a free wall, posts under a floor that hangs, trees and lamps on the island. A draft is a building site, and
   a merged piece has its lights off. A skin moves nothing, and the walls keep the color of the state.
   [`assets/skins`](assets/skins/README.md) says how to make the pictures.
-- **Japan is a painted world** (`realm`), not only a skin: real roofs, a garden, shadows, and a sky behind the title. The sky
+- **Japan is a painted world** (`realm/japan`), not only a skin: real roofs, a garden, shadows, and a sky behind the title. The sky
   follows the hour and the season of the phone. The world says the state too: somebody works behind the windows of a pull
   request in progress, a mark is a lamp in front of the roofs, a draft has a scaffold, a merged piece has its lights off, and
   a merge sends three lamps in the sky. A roof that would hide a mark becomes a terrace, and no tree is higher than the
   base of the walls behind it: the tests check both.
-  `painter.ts` and `shaders.ts` draw any world, `pen.ts`, `walls.ts` and `island.ts` make the shapes that the worlds share, and
-  `japan` has what is only Japanese. [`assets/realms`](assets/realms/README.md) says how to make the pictures.
+  `realm/engine` draws any world and makes the shapes that the worlds share, and `realm/japan` has what is only Japanese. [`assets/realms`](assets/realms/README.md) says how to make the pictures.
 - **The size and the type.** The count of cubes, from 2 to 12, shows the lines that change. The type of the title gives the way to
   grow (`shape.ts`): a `feat` has arms, a `fix` is long with a bend, a `refactor` or a `perf` turns at each cube, a `chore`, a
   `build` or a `ci` is compact, a `docs` is flat, a `test` goes up and down.
@@ -130,8 +144,10 @@ The first tab shows all the pull requests as one block (`src/block`), and the **
   and a tap turns the block to them. 5 seconds after a turn, the block goes back to this face.
 - **The block moves little.** An older piece does not move when a new one comes. When a pull request leaves, the
   pieces above it fall. If the tower is too slim or too flat, or if its sides have holes, all the pieces grow again.
-- **The files.** `shape.ts` has the sizes and the types, `city.ts` the plan, `layout.ts` the growth and the places, `world.ts` the motion, `mesh.ts` the shapes, `gl.ts` the drawing, `pick.ts` the piece under a finger.
-  They are pure and have tests: one compares the piece under a finger with a ray for each point of the screen.
+- **The files** (`src/features/block`). `world` has the block with no drawing: `shape.ts` the sizes and the types, `city.ts` the plan,
+  `layout.ts` the growth and the places, `world.ts` the motion, `pick.ts` the piece under a finger. `cubes` draws the cubes and
+  the skins with one picture, `realm` draws the painted worlds, and `home` is the screen. All but `home` is pure and has tests:
+  one compares the piece under a finger with a ray for each point of the screen.
   `block-view.tsx` gives the shapes to the graphics chip (`expo-gl`) when the block changes, then only the point of view and
   the falls. It draws a frame only while something moves. A painted world always moves: it draws 30 frames in a second, and none
   while the person cannot see it. With **Reduce Motion** on the phone, nothing falls and the world is still. The iOS
@@ -141,7 +157,7 @@ The first tab shows all the pull requests as one block (`src/block`), and the **
 ## Read a pull request
 
 **Read the change**, in the details of a pull request, shows what a person reads before a merge, from `GET /pull`
-of the relay (`src/pulls/reading.ts`):
+of the relay (`src/features/pulls/read/reading.ts`):
 
 - **The verdict.** « Looks safe to merge » needs three things: GitHub and the merge policy allow the merge, the
   lowest score on the last commit is 4/5 or more, and nothing asks for a look: no migration or CI workflow in the
@@ -265,7 +281,7 @@ report, and the marks and their tones from `packages/core/src/theme.ts`, which t
 ## Push notifications
 
 Once signed in, the app registers the phone for the push notifications of the relay
-(`src/push/register.ts`, mounted by `PushProvider` in `_layout.tsx`):
+(`src/features/push/register.ts`, mounted by `PushProvider` in `_layout.tsx`):
 
 1. The permission of the system. iOS shows its prompt once; after a refusal, the settings screen
    says to turn the notifications on in the iOS settings, and the app tries again each time it comes
@@ -307,7 +323,8 @@ native: a new dev client shows it.
 ## Checks
 
 `pnpm lint`, `pnpm format`, `pnpm typecheck` and `pnpm test` at the root of the repository cover this
-package. The tests run the sign-in logic (`src/relay/*.test.ts`) and the logic of the list and of the details
-(`src/pulls/*.test.ts`) in Node, against a fake relay and a fake GitHub; the screens themselves are
+package. The tests run the sign-in logic (`src/features/relay/*.test.ts`) and the logic of the list and of the details
+(`src/features/pulls/**/*.test.ts`) in Node, against a fake relay and a fake GitHub; the screens themselves are
 checked in the simulator.
-`pnpm mobile:doctor` runs `expo-doctor`, which checks that the packages fit SDK 57. CI runs all five.
+`pnpm mobile:doctor` runs `expo-doctor`, which checks that the packages fit SDK 57. Then it makes the
+bundle of the app, which fails if Metro does not find a file. CI runs all five.

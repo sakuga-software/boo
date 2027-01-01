@@ -144,5 +144,5 @@ const atlas = {
   pictures: pack(sprites, 'atlas.png', world.heights.atlas),
   sky: pack(far, 'sky.png', world.heights.sky),
 };
-writeFileSync(`src/block/realm/${name}/atlas.json`, `${JSON.stringify(atlas, null, 2)}\n`);
+writeFileSync(`src/features/block/realm/${name}/atlas.json`, `${JSON.stringify(atlas, null, 2)}\n`);
 rmSync(work, { recursive: true });

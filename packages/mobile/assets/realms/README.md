@@ -5,13 +5,13 @@ Each world has three files:
 - `atlas.png`, 2048 pixels wide: the windows, the plants, the objects and Boo. The plants, the carps and the lanterns are grey,
   and the app gives them their color.
 - `sky.png`, 2048 pixels wide: the clouds, the far mountain and the hills.
-- `walls.jpg`, 512 × 4096: 8 squares that repeat, in the order of `LAYER` in `src/block/realm/pen.ts`. The first 4 are grey, and the
+- `walls.jpg`, 512 × 4096: 8 squares that repeat, in the order of `LAYER` in `src/features/block/realm/engine/pen.ts`. The first 4 are grey, and the
   app gives them the color of the state of the pull request.
 
 In the two PNG files, the colors are already multiplied by the alpha, because `expo-gl` gives a file to the graphics chip
 as it is. An image viewer shows them with dark edges.
 
-`src/block/realm/<world>/atlas.json` has the place of each picture: left, top, width and height from 0 to 1, then the width for a height
+`src/features/block/realm/<world>/atlas.json` has the place of each picture: left, top, width and height from 0 to 1, then the width for a height
 of 1.
 
 ## Japan
