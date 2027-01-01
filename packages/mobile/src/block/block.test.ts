@@ -145,7 +145,7 @@ test('a turn of the block shows every piece, with no overlap and in the screen, 
   }
 });
 
-test('the block is a full cube: its sides and its heart have the same height, and no side has a hole', () => {
+test('the block is a full tower: its sides and its heart have the same height, and no side has a hole', () => {
   for (const count of [20, 36, 64, 100]) {
     const world = createWorld(items(count), SCREEN);
     const { sides, heart } = heightsOf(world);
@@ -153,7 +153,7 @@ test('the block is a full cube: its sides and its heart have the same height, an
     assert.equal(fullnessOf(world.bodies, world.n), 1, `${label}: a hole on a side`);
     assert.ok(Math.abs(mean(sides) - mean(heart)) < 1.2, `${label}: sides ${mean(sides)}, heart ${mean(heart)}`);
     assert.ok(Math.max(...sides) - Math.min(...sides) <= 4, `${label}: the top is not flat`);
-    assert.ok(mean(sides) / world.n > 0.7 && mean(sides) / world.n < 1.5, `${label}: height ${mean(sides)}`);
+    assert.ok(mean(sides) / world.n > 1 && mean(sides) / world.n < 3.2, `${label}: height ${mean(sides)}`);
     // Each of the four sides has its part of the pieces.
     for (const axis of [0, 2])
       for (const end of [0, world.n - 1])
@@ -161,14 +161,14 @@ test('the block is a full cube: its sides and its heart have the same height, an
   }
 });
 
-test('a block that grows one by one stays a cube, or grows again as one', () => {
+test('a block that grows one by one stays a tower, or grows again as one', () => {
   const world = createWorld(items(10), SCREEN);
   for (let count = 11; count <= 60; count++) {
     syncWorld(world, items(count));
     rest(world);
     const { sides, heart } = heightsOf(world);
     assert.equal(fullnessOf(world.bodies, world.n), 1);
-    assert.ok(mean(sides) <= world.n * 2, `${count}: ${mean(sides)} floors on a ground of ${world.n}`);
+    assert.ok(mean(sides) <= world.n * 3.4, `${count}: ${mean(sides)} floors on a ground of ${world.n}`);
     assert.ok(
       heart.length === 0 || Math.abs(mean(sides) - mean(heart)) < 2,
       `${count}: ${mean(sides)}, ${mean(heart)}`,
@@ -387,8 +387,32 @@ test('a finger near a piece that waits for the person opens this piece', () => {
   assert.equal(pieceAt(targets, [8, 6], 0), 'blue');
 });
 
-test('the ground is larger for more pieces', () => {
-  assert.ok(groundOf([3, 4], SCREEN) < groundOf(Array<number>(80).fill(5), SCREEN));
+test('the ground is larger for more pieces, up to 6 cells on a side, then the block only grows up', () => {
+  const grounds = [2, 8, 20, 36, 64, 120, 400].map((count) => groundOf(Array<number>(count).fill(5)));
+  assert.deepEqual(grounds, [2, 3, 4, 5, 6, 6, 6]);
+  const [some, many] = [createWorld(items(70), SCREEN), createWorld(items(120), SCREEN)];
+  assert.deepEqual([some.n, many.n], [6, 6]);
+  assert.ok(mean(heightsOf(many).sides) > mean(heightsOf(some).sides) * 1.4);
+});
+
+test('a block that lost many pieces takes a smaller ground, and stays a tower', () => {
+  const world = createWorld(items(70), SCREEN);
+  for (const count of [55, 40, 25, 12]) {
+    syncWorld(world, items(count));
+    rest(world);
+    const { sides } = heightsOf(world);
+    assert.ok(mean(sides) >= world.n, `${count}: ${mean(sides)} floors on a ground of ${world.n}`);
+  }
+  assert.ok(world.n < 5);
+});
+
+test('a block with a ground of more than 6 cells grows again as a tower', () => {
+  const world = createWorld(items(70), SCREEN);
+  world.n = 8;
+  syncWorld(world, items(70));
+  rest(world);
+  assert.equal(world.n, 6);
+  assert.equal(fullnessOf(world.bodies, world.n), 1);
 });
 
 /** The piece that a ray of the camera meets first at a point of the screen, with no order of drawing. */

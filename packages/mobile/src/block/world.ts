@@ -8,10 +8,12 @@ import {
   fallOf,
   fullnessOf,
   groundOf,
+  MAX_GROUND,
   PITCH,
   placeOf,
   screenSize,
   sidesOf,
+  SLIM,
   YAW,
   type Place,
   type Side,
@@ -125,11 +127,7 @@ const OUT: Record<Kind, number> = { needs: 0.42, ready: 0.14, progress: 0, draft
 /** How much a piece waits for the person. */
 const weightOf = ({ kind }: Item) => ({ needs: 5, ready: 1, progress: 0, draft: 0, merged: 0 })[kind];
 const staying = (world: World) => world.bodies.filter((body) => !body.leaves);
-const groundFor = (items: readonly Item[], screen: World['screen']) =>
-  groundOf(
-    items.map(({ lines }) => cubesOf(lines)),
-    screen,
-  );
+const groundFor = (items: readonly Item[]) => groundOf(items.map(({ lines }) => cubesOf(lines)));
 
 function cameraOf({ n, screen, bodies }: Pick<World, 'n' | 'screen' | 'bodies'>): Camera {
   const extent = extentOf(
@@ -172,8 +170,8 @@ const placeFor = (item: Item, bodies: readonly Body[], n: number, arrangement: n
     n,
   );
 
-function build(items: readonly Item[], screen: World['screen'], arrangement: number) {
-  const n = groundFor(items, screen);
+function build(items: readonly Item[], arrangement: number) {
+  const n = groundFor(items);
   const bodies: Body[] = [];
   items.forEach((item, index) => {
     const isTop = index >= items.length * 0.75;
@@ -183,7 +181,7 @@ function build(items: readonly Item[], screen: World['screen'], arrangement: num
 }
 
 export function createWorld(items: readonly Item[], screen: World['screen']): World {
-  const { n, bodies } = build(items, screen, 0);
+  const { n, bodies } = build(items, 0);
   return start(bodies, n, 0, screen);
 }
 
@@ -290,7 +288,7 @@ function aimAtBlock(world: World): void {
  * piece that is not in it stays.
  */
 export function syncWorld(world: World, items: readonly Item[], partial = false): void {
-  if (staying(world).length === 0) world.n = groundFor(items, world.screen);
+  if (staying(world).length === 0) world.n = groundFor(items);
   const next = new Map(items.map((item) => [item.key, item]));
   for (const body of staying(world)) {
     const item = next.get(body.key);
@@ -324,14 +322,14 @@ export function syncWorld(world: World, items: readonly Item[], partial = false)
   if (Math.abs(world.aim.yaw - YAW - Math.round((world.aim.yaw - YAW) / QUARTER) * QUARTER) < 0.01) faceWorld(world);
 }
 
-/** The block is not a cube any more, or it has holes on its sides: the pieces grow again, in the same order. */
+/** The tower is too slim or too flat, or it has holes on its sides: the pieces grow again, in the same order. */
 function tidy(world: World): void {
   const bodies = staying(world);
   if (bodies.length === 0) return;
   const { height } = extentOf(bodies, world.n);
-  const isOut = height > world.n * 1.8 || height < world.n * 0.5;
-  if ((isOut && groundFor(bodies, world.screen) !== world.n) || fullnessOf(bodies, world.n) < FULL)
-    rebuild(world, bodies);
+  // The limits are far apart, so the tower keeps its ground for a long time.
+  const isOut = world.n > MAX_GROUND || height > world.n * SLIM * 1.3 || height < world.n * 1.25;
+  if ((isOut && groundFor(bodies) !== world.n) || fullnessOf(bodies, world.n) < FULL) rebuild(world, bodies);
 }
 
 /** With less than this part of its sides full, the block is not clean. */
@@ -348,7 +346,7 @@ export function arrangeWorld(world: World, items: readonly Item[]): void {
 
 function rebuild(world: World, items: readonly Item[]): void {
   for (const body of world.bodies) body.leaves = true;
-  const { n, bodies } = build(items, world.screen, world.arrangement);
+  const { n, bodies } = build(items, world.arrangement);
   world.n = n;
   // About 1.5 s for the whole block, whatever its size.
   const step = Math.min(0.08, 1.5 / Math.max(1, bodies.length));

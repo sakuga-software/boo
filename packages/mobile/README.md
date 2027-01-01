@@ -103,8 +103,8 @@ The first tab shows all the pull requests as one block (`src/block`), and the **
   5 merged, 4 new ».
 - **Arrange** builds the block again, with other shapes at other places. **The eye** makes the drafts almost clear: they
   keep their places, so nothing moves.
-- **The block is a full cube** (`layout.ts`), with four sides and a top, and it looks finished from each of them. Its ground
-  has the size that makes it the nearest to a cube. No side has a hole. The heart can have some, because nobody sees them.
+- **The block is a full tower** (`layout.ts`), with four sides and a top, and it looks finished from each of them. Its ground
+  has 6 × 6 cells at most, and less for a short list: after that, the tower only grows up. No side has a hole. The heart can have some, because nobody sees them.
 - **A piece grows in the block.** It does not come with its shape: it starts from a side, so a turn of the block always
   shows it, then it grows cube by cube where the block needs it. Of about 70 tries, the block keeps the one that leaves it
   the most flat and full. Inside, the pieces go over two floors or more, so they lock together. The last ones make a clean top.
@@ -115,7 +115,7 @@ The first tab shows all the pull requests as one block (`src/block`), and the **
   behind changes to red, the block turns to the face that shows the most of them. « 2 behind » tells that others are on the
   other sides, and a tap turns the block. 5 seconds after a turn, the block goes back to this face.
 - **The block moves little.** An older piece does not move when a new one comes. When a pull request leaves, the
-  pieces above it fall. If the block is not a cube any more, or if its sides have holes, all the pieces grow again.
+  pieces above it fall. If the tower is too slim or too flat, or if its sides have holes, all the pieces grow again.
 - **The files.** `shape.ts` has the sizes and the types, `layout.ts` the growth and the places, `world.ts` the motion, `scene.ts` the paths to draw.
   The four are pure and have tests: one compares the drawing with a ray for each point of the screen. `block-view.tsx`
   draws the paths with `react-native-svg`, and computes a frame only while something moves. With **Reduce Motion** on

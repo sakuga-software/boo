@@ -226,6 +226,7 @@ export function BlockView({
   };
   const faceLater = () => {
     const state = engine.current;
+    clearTimeout(state.timer);
     state.timer = setTimeout(() => {
       if (!state.world || state.dragged) return;
       faceWorld(state.world);

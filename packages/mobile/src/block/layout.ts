@@ -1,6 +1,6 @@
 import { keyOf, noise, SIDES, TASTES, type Cell, type Family } from './shape';
 
-// The places of the pieces in the block. The block is a full cube with four sides and a top, and it looks finished
+// The places of the pieces in the block. The block is a full tower with four sides and a top, and it looks finished
 // from each of them. A piece does not come with its shape: it grows in the free space. It starts from a side of the
 // block, so a turn of the block always shows it, then it goes where the block needs it. The family of the piece
 // gives its way to grow. No side can have a hole. The heart of the block can have some, because nobody sees them.
@@ -48,21 +48,19 @@ export function cellSize(extent: Extent, screen: { width: number; height: number
 /** Is this column on one of the four sides of the block? */
 const isSide = (x: number, z: number, n: number) => x === 0 || z === 0 || x === n - 1 || z === n - 1;
 
-/** The side of the ground that makes the block the nearest to a cube, with the largest cells. */
-export function groundOf(sizes: readonly number[], screen: { width: number; height: number }): number {
-  const total = sizes.reduce((sum, cubes) => sum + cubes, 0);
-  let best = { n: MIN_GROUND, size: 0 };
-  for (let n = MIN_GROUND; n <= 14; n++) {
-    const height = total / (n * n);
-    // A block that is wider than high is a plate.
-    if (n > MIN_GROUND && height < n * 0.8) break;
-    const size = cellSize({ x: [0, n], z: [0, n], height: Math.ceil(height) + 0.5 }, screen);
-    if (size > best.size) best = { n, size };
-  }
-  return best.n;
-}
-
+/** The block is a tower: its ground never has more cells than this on a side, then it only grows up. */
+export const MAX_GROUND = 6;
 const MIN_GROUND = 2;
+/** How many times the block can be higher than wide before it needs a larger ground. */
+export const SLIM = 2.5;
+
+/** The side of the ground for pieces of these sizes: the smallest one where the tower is not too slim. */
+export function groundOf(sizes: readonly number[]): number {
+  const total = sizes.reduce((sum, cubes) => sum + cubes, 0);
+  let n = MIN_GROUND;
+  while (n < MAX_GROUND && total > SLIM * n ** 3) n++;
+  return n;
+}
 
 const COST = {
   /** For each cube, the floors under it. */
