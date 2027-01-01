@@ -15,6 +15,10 @@ import { dateOf } from '../day/day';
 import { useNow } from '../ui/use-now';
 import { usePalette } from '../ui/use-palette';
 import { BlockView, PIECE_COLORS } from './block-view';
+import { keptMerges, mergedOn } from './merged';
+import { useAway } from './use-away';
+import { useMemory } from './use-memory';
+import { useMerged } from './use-merged';
 import { itemsOf } from './world';
 
 const FEW_ROWS = 3;
@@ -34,15 +38,27 @@ function Block({ view }: { view: Extract<ListView, { at: Date }> }) {
   const [held, setHeld] = useState(false);
   const [showsDrafts, setShowsDrafts] = useState(true);
   const { reports } = view;
-  // The pieces merged today leave at midnight: the date is enough, not each tick of `now`.
+  const [arrangement, setArrangement] = useState(0);
+  // The date is enough for the merges: each tick of `now` must not make a new list.
   const today = dateOf(now);
-  const all = useMemo(() => itemsOf(reports, new Date(`${today}T12:00:00`)), [reports, today]);
-  const items = useMemo(() => (showsDrafts ? all : all.filter(({ kind }) => kind !== 'draft')), [all, showsDrafts]);
+  const memory = useMemory();
+  const { merges, ready, complete } = useMerged(reports, today, memory.saved?.pieces);
+  const hasList = memory.loaded && ready;
+  const open = useMemo(() => itemsOf(reports), [reports]);
+  const all = useMemo(
+    () => [...keptMerges(merges, open.length, new Date(`${today}T12:00:00`)), ...open],
+    [merges, open, today],
+  );
+  const items = useMemo(
+    () => (showsDrafts ? all : all.map((item) => (item.kind === 'draft' ? { ...item, ghost: true } : item))),
+    [all, showsDrafts],
+  );
+  const away = useAway(hasList ? all : undefined, memory.saved, now);
 
-  const { needs, ready, mergedToday } = triage(reports, now);
+  const { needs, ready: mergeable } = triage(reports, now);
   const waiting = [
     ...needs.map((report) => ({ report, group: 'needs' as const })),
-    ...ready.map((report) => ({ report, group: 'ready' as const })),
+    ...mergeable.map((report) => ({ report, group: 'ready' as const })),
   ];
   const moving = all.filter(({ kind }) => kind === 'progress').length;
   const drafts = all.filter(({ kind }) => kind === 'draft').length;
@@ -50,19 +66,22 @@ function Block({ view }: { view: Extract<ListView, { at: Date }> }) {
 
   let headline = 'All is well';
   if (needs.length > 0) headline = pieces(needs.length, 'piece needs you', 'pieces need you');
-  else if (ready.length > 0) headline = pieces(ready.length, 'piece to merge', 'pieces to merge');
+  else if (mergeable.length > 0) headline = pieces(mergeable.length, 'piece to merge', 'pieces to merge');
   if (all.length === 0) headline = 'No pull request';
   const facts: { icon: IconName; color: string; text: string }[] = [
-    { icon: 'check', color: palette.tones.green, text: `${ready.length} ready` },
+    { icon: 'check', color: palette.tones.green, text: `${mergeable.length} ready` },
     { icon: 'reviewing', color: palette.tones.blue, text: `${moving} in progress` },
-    { icon: 'merged', color: palette.tones.magenta, text: `${mergedToday} merged` },
+    { icon: 'merged', color: palette.tones.magenta, text: `${mergedOn(merges, today)} merged today` },
   ];
 
-  const open = (report: PullRequestReport) =>
+  const show = (report: PullRequestReport) =>
     router.push({ pathname: '/pull/[owner]/[repo]/[number]', params: routeOf(report) });
   const openKey = (key: string) => {
     const report = reports.find((item) => reportKey(item) === key);
-    if (report) open(report);
+    if (report) return show(report);
+    // The relay has no more details of a pull request that left its list: its day has the most.
+    const merge = merges.get(key);
+    if (merge) router.push({ pathname: '/day/[date]', params: { date: dateOf(new Date(merge.mergedAt)) } });
   };
   const height = Math.max(240, Math.min(360, Math.round(window.height * 0.39)));
 
@@ -78,27 +97,55 @@ function Block({ view }: { view: Extract<ListView, { at: Date }> }) {
         <Label weight={700} size={28} color={palette.text} style={styles.headline}>
           {headline}
         </Label>
-        <View style={styles.facts}>
-          {facts.map(({ icon, color, text }) => (
-            <View key={icon} style={styles.fact}>
-              <Icon name={icon} size={14} color={color} strokeWidth={2.4} />
-              <Label size={14} color={palette.muted}>
-                {text}
-              </Label>
-            </View>
-          ))}
-        </View>
+        {away ? (
+          <View accessibilityRole="alert" style={styles.fact}>
+            <Icon name="clock" size={14} color={palette.accent} strokeWidth={2.4} />
+            <Label weight={600} size={14} color={palette.accentText}>
+              {`Since your last visit: ${away}`}
+            </Label>
+          </View>
+        ) : (
+          <View style={styles.facts}>
+            {facts.map(({ icon, color, text }) => (
+              <View key={icon} style={styles.fact}>
+                <Icon name={icon} size={14} color={color} strokeWidth={2.4} />
+                <Label size={14} color={palette.muted}>
+                  {text}
+                </Label>
+              </View>
+            ))}
+          </View>
+        )}
       </View>
       <View>
-        <BlockView
-          items={items}
-          width={window.width}
-          height={height}
-          palette={palette}
-          onOpen={openKey}
-          onHold={setHeld}
-          label={`A block of ${pieces(items.length, 'piece', 'pieces')}, one for each pull request. ${waiting.length} stick out.`}
-        />
+        {memory.loaded ? (
+          <BlockView
+            items={hasList ? items : undefined}
+            saved={memory.saved}
+            partial={!complete}
+            onRest={memory.keep}
+            width={window.width}
+            height={height}
+            palette={palette}
+            onOpen={openKey}
+            onHold={setHeld}
+            arrangement={arrangement}
+            label={`A block of ${pieces(items.filter(({ ghost }) => !ghost).length, 'piece', 'pieces')}, one for each pull request. ${waiting.length} stick out. The List tab has each of them.`}
+          />
+        ) : (
+          <View style={{ height }} />
+        )}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Arrange the block again"
+          onPress={() => setArrangement(arrangement + 1)}
+          style={({ pressed }) => [styles.arrange, pressed && styles.pressed]}
+        >
+          <Icon name="shuffle" size={18} color={palette.muted} strokeWidth={2} />
+          <Label weight={600} size={13} color={palette.text2}>
+            Arrange
+          </Label>
+        </Pressable>
         {drafts > 0 ? (
           <Pressable
             accessibilityRole="switch"
@@ -128,7 +175,7 @@ function Block({ view }: { view: Extract<ListView, { at: Date }> }) {
                 palette={palette}
                 at={view.at}
                 now={now}
-                onPress={() => open(report)}
+                onPress={() => show(report)}
                 onMerge={() => router.push({ pathname: '/merge/[owner]/[repo]/[number]', params: routeOf(report) })}
               />
             ))}
@@ -173,6 +220,16 @@ const styles = StyleSheet.create({
   drafts: {
     position: 'absolute',
     right: 12,
+    bottom: 0,
+    height: 44,
+    paddingHorizontal: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  arrange: {
+    position: 'absolute',
+    left: 12,
     bottom: 0,
     height: 44,
     paddingHorizontal: 8,

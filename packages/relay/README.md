@@ -165,7 +165,8 @@ The key `quiet` of the settings holds the pushes of a user:
   changes that wait for the recap.
 - **`GET /state/day?date=YYYY-MM-DD&tz=<IANA zone>`** gives the work of one day of the user, from the
   history (BOO-9): the pull requests merged that day in the repositories that the session reads, with
-  their agent, their count of reviews and their first time on the relay, the count of the day before
+  their agent, their size (`changes`, null after the relay deletes the pull request), their count of reviews and
+  their first time on the relay, the count of the day before
   (`previousMerged`), the reviews and the red checks of the day, and the start of the history
   (`historySince`).
 

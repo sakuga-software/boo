@@ -15,6 +15,8 @@ export interface MergedPull {
   mergedAt: string;
   mergedBy: string | null;
   reviews: number;
+  /** The size of the change. A relay older than this key does not give it. */
+  changes?: { additions: number; deletions: number; files: number } | null;
   firstSeenAt: string;
 }
 

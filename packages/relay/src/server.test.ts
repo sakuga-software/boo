@@ -952,7 +952,12 @@ test('GET /state/day gives the merges of a local day in the repositories that th
   const merged = (repo: string, number: number, mergedAt: string) =>
     ({ repo, number, state: 'merged', agent: { kind: 'claude' }, mergedAt, mergedBy: 'alice' }) as never;
   const at = Date.parse('2026-11-20T08:00:00Z');
-  store.savePull({ repo: 'acme/web', number: 1, title: 'PR 1', url: 'u' }, { snapshot: snapshotOf('a1') }, at);
+  const changes = { additions: 12, deletions: 3, files: 2 };
+  store.savePull(
+    { repo: 'acme/web', number: 1, title: 'PR 1', url: 'u' },
+    { snapshot: { ...snapshotOf('a1'), changes } },
+    at,
+  );
   store.recordHistory(
     'alice',
     [
@@ -986,6 +991,7 @@ test('GET /state/day gives the merges of a local day in the repositories that th
         mergedAt: '2026-11-20T22:30:00Z',
         mergedBy: 'alice',
         reviews: 0,
+        changes,
         firstSeenAt: '2026-11-20T08:00:00.000Z',
       },
     ],

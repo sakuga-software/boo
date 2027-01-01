@@ -5,7 +5,8 @@
 export type Cell = readonly [x: number, y: number, z: number];
 
 /** `branch`: feat, `hook`: fix, `twist`: refactor and perf, `brick`: chore, build and ci, `slab`: docs and style, `comb`: test. */
-export type Family = 'branch' | 'hook' | 'twist' | 'brick' | 'slab' | 'comb' | 'free';
+export const FAMILIES = ['branch', 'hook', 'twist', 'brick', 'slab', 'comb', 'free'] as const;
+export type Family = (typeof FAMILIES)[number];
 
 const FAMILY_OF_TYPE: Record<string, Family> = {
   feat: 'branch',

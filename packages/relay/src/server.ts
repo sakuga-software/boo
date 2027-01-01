@@ -330,6 +330,7 @@ export function createRelay(options: RelayOptions) {
         mergedAt: pull.mergedAt,
         mergedBy: pull.mergedBy,
         reviews: pull.reviews,
+        changes: pull.changes ?? null,
         firstSeenAt: new Date(pull.firstSeenAt).toISOString(),
       })),
       previousMerged: readable(before.merged).length,

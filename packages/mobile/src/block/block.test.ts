@@ -269,28 +269,42 @@ test('a turn stays where the finger leaves it, also while the block changes its 
   assert.equal(pieceAt(targets, [-500, -500]), undefined);
 });
 
-test('the pieces come from the reports: a merge of an older day and a closed pull request have none', () => {
-  const now = new Date(2026, 11, 31, 14, 0);
-  const at = (day: number) => new Date(2026, 11, day, 10, 0).toISOString();
+test('the pieces come from the reports that are open', () => {
   const list = [
-    report({ number: 7, state: 'merged', mergedAt: at(31), title: 'docs: say how' }),
-    report({ number: 6, state: 'merged', mergedAt: at(30) }),
+    report({ number: 7, state: 'merged', mergedAt: '2026-12-31T10:00:00Z' }),
     report({ number: 5, state: 'closed' }),
     report({ number: 4, state: 'checks failing', title: 'fix: stop' }),
     report({ number: 3, state: 'draft', isDraft: true }),
-    report({ number: 2, state: 'reviewing', changes: null }),
+    report({ number: 2, state: 'reviewing', changes: null, idleMinutes: 90 }),
     report({ number: 1 }),
   ];
   assert.deepEqual(
-    itemsOf(list, now).map(({ seed, kind, glyph, lines, family }) => [seed, kind, glyph, lines, family]),
+    itemsOf(list).map(({ seed, kind, glyph, lines, family }) => [seed, kind, glyph, lines, family]),
     [
       [1, 'ready', 'check', 128, 'free'],
       [2, 'progress', undefined, 0, 'free'],
       [3, 'draft', undefined, 128, 'free'],
       [4, 'needs', 'cross', 128, 'hook'],
-      [7, 'merged', undefined, 128, 'slab'],
     ],
   );
+});
+
+test('a finger near a piece that waits for the person opens this piece', () => {
+  const square = (key: string, x: number, waits: boolean) => ({
+    key,
+    waits,
+    points: [
+      [x, 0],
+      [x + 12, 0],
+      [x + 12, 12],
+      [x, 12],
+    ] as [number, number][],
+  });
+  const targets = [square('blue', 0, false), square('red', 12, true), square('far', 60, false)];
+  assert.equal(pieceAt(targets, [8, 6]), 'red');
+  assert.equal(pieceAt(targets, [2, 6]), 'blue');
+  assert.equal(pieceAt(targets, [80, 6]), 'far');
+  assert.equal(pieceAt(targets, [8, 6], 0), 'blue');
 });
 
 test('the ground is larger for more pieces', () => {
