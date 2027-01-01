@@ -1,6 +1,6 @@
 import type { PullRequestReport } from '@sakuga-software/boo-core/report';
 import { useRouter } from 'expo-router';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -10,7 +10,7 @@ import { useRelayContext } from '../relay/relay-context';
 import { Icon } from '../ui/icon';
 import { GHOST } from '../ui/icons';
 import { BigButton, Label, Notice } from '../ui/kit';
-import type { Palette } from '../ui/theme';
+import { PALETTES, type Palette } from '../ui/theme';
 import { formatTime } from '../ui/time';
 import { useNow } from '../ui/use-now';
 import { usePalette } from '../ui/use-palette';
@@ -82,9 +82,18 @@ export function CiRow({ reports, palette }: { reports: readonly PullRequestRepor
 /**
  * The parts that the block and the list share: the header, the notices, the toast of a merge, and the
  * screens with no list. `children` draws the list that the relay gave.
+ *
+ * `sky`: the list starts with a picture that goes up to the top of the screen, behind the header. `children` gets the
+ * height of the header. `away`: the person scrolled the picture away, so the header has a background again.
  */
-export function PullsFrame({ children }: { children: (view: Extract<ListView, { at: Date }>) => ReactNode }) {
-  const palette = usePalette();
+export function PullsFrame({
+  children,
+  sky = 'none',
+}: {
+  children: (view: Extract<ListView, { at: Date }>, top: number) => ReactNode;
+  sky?: 'none' | 'behind' | 'away';
+}) {
+  const page = usePalette();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const relay = useRelayContext();
@@ -95,6 +104,9 @@ export function PullsFrame({ children }: { children: (view: Extract<ListView, { 
   const view = listView(pulls);
   const signedIn = relay.state.status === 'signedIn' ? relay.state : undefined;
   const offline = 'stale' in view && view.stale !== undefined;
+  const isOver = sky !== 'none' && 'at' in view;
+  const palette = isOver && sky === 'behind' ? PALETTES.dark : page;
+  const [top, setTop] = useState(0);
   const badge = liveBadge(live);
 
   let liveColor = palette.tones.green;
@@ -163,47 +175,53 @@ export function PullsFrame({ children }: { children: (view: Extract<ListView, { 
         <BigButton label="Try again" onPress={refresh} bg={palette.accent} fg={palette.onAccent} flex={false} />
       </View>
     );
-  else body = children(view);
+  else body = children(view, isOver ? top : 0);
 
   return (
-    <View style={[styles.screen, { backgroundColor: palette.background }]}>
-      {header}
-      {signedIn?.installUrl ? (
-        <View style={styles.banner}>
-          <Notice palette={palette} action={{ label: 'Install', onPress: () => relay.install(signedIn.installUrl!) }}>
-            <Label size={13} color={palette.noticeText}>
-              The boo App is not installed on your accounts
-            </Label>
-          </Notice>
-        </View>
-      ) : null}
-      {quiet.until ? (
-        <View style={styles.banner}>
-          <Notice
-            palette={palette}
-            action={quiet.snooze && { label: 'Resume', onPress: () => void quiet.snooze?.(undefined) }}
-          >
-            <Label size={13} color={palette.noticeText} lines={2}>
-              {`Snoozed until ${untilWords(quiet.until, now)}.${
-                quiet.held ? ` ${quiet.held} change${quiet.held === 1 ? '' : 's'} wait for the recap.` : ''
-              }`}
-            </Label>
-          </Notice>
-        </View>
-      ) : null}
-      {offline && 'at' in view ? (
-        <View style={styles.banner}>
-          <Notice palette={palette} action={{ label: 'Retry', onPress: refresh }}>
-            <Label
-              size={13}
-              color={palette.noticeText}
-              accessibilityLabel={`${view.stale} The list is the one of ${formatTime(view.at)}.`}
+    <View style={[styles.screen, { backgroundColor: page.background }]}>
+      <View
+        pointerEvents="box-none"
+        onLayout={({ nativeEvent }) => setTop(nativeEvent.layout.height)}
+        style={isOver && [styles.over, sky === 'away' && { backgroundColor: page.background }]}
+      >
+        {header}
+        {signedIn?.installUrl ? (
+          <View style={styles.banner}>
+            <Notice palette={palette} action={{ label: 'Install', onPress: () => relay.install(signedIn.installUrl!) }}>
+              <Label size={13} color={palette.noticeText}>
+                The boo App is not installed on your accounts
+              </Label>
+            </Notice>
+          </View>
+        ) : null}
+        {quiet.until ? (
+          <View style={styles.banner}>
+            <Notice
+              palette={palette}
+              action={quiet.snooze && { label: 'Resume', onPress: () => void quiet.snooze?.(undefined) }}
             >
-              {`Offline · showing ${formatTime(view.at)} · retrying every minute`}
-            </Label>
-          </Notice>
-        </View>
-      ) : null}
+              <Label size={13} color={palette.noticeText} lines={2}>
+                {`Snoozed until ${untilWords(quiet.until, now)}.${
+                  quiet.held ? ` ${quiet.held} change${quiet.held === 1 ? '' : 's'} wait for the recap.` : ''
+                }`}
+              </Label>
+            </Notice>
+          </View>
+        ) : null}
+        {offline && 'at' in view ? (
+          <View style={styles.banner}>
+            <Notice palette={palette} action={{ label: 'Retry', onPress: refresh }}>
+              <Label
+                size={13}
+                color={palette.noticeText}
+                accessibilityLabel={`${view.stale} The list is the one of ${formatTime(view.at)}.`}
+              >
+                {`Offline · showing ${formatTime(view.at)} · retrying every minute`}
+              </Label>
+            </Notice>
+          </View>
+        ) : null}
+      </View>
       {body}
       {toast.merge ? (
         <View accessibilityRole="alert" style={[styles.toast, { backgroundColor: palette.toastBg }]}>
@@ -225,6 +243,7 @@ export function PullsFrame({ children }: { children: (view: Extract<ListView, { 
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
+  over: { position: 'absolute', left: 0, right: 0, top: 0, zIndex: 1 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',

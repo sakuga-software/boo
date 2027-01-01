@@ -106,12 +106,15 @@ export interface Camera {
   middle: Cell;
 }
 
+/** What is around the building: nothing, an island with lamps, or an island with a garden. */
+export type Room = 'none' | 'island' | 'garden';
+
 export interface World {
   screen: { width: number; height: number };
   plan: Plan;
   bodies: Body[];
   /** The building is on an island, with trees and roofs over it: it needs more room on the screen. */
-  isDressed: boolean;
+  room: Room;
   /** How many times the person arranged the block: each time gives other places. */
   arrangement: number;
   camera: Camera;
@@ -124,26 +127,25 @@ export interface World {
 const GRAVITY = 2_600;
 const GHOST = 0.14;
 // Red comes out the most: a large piece that can wait must not be louder than a small one that needs the person.
-const OUT: Record<Kind, number> = { needs: 0.42, ready: 0.14, progress: 0, draft: 0, merged: 0 };
+export const OUT: Record<Kind, number> = { needs: 0.52, ready: 0.24, progress: 0, draft: 0, merged: 0 };
 /** How much a piece waits for the person. */
 const weightOf = ({ kind }: Item) => ({ needs: 5, ready: 1, progress: 0, draft: 0, merged: 0 })[kind];
 const staying = (world: World) => world.bodies.filter((body) => !body.leaves);
 const groundFor = (items: readonly Item[]) => groundOf(items.map(({ lines }) => cubesOf(lines)));
 
 /** The room over the building and under it, in cells. */
-const ROOM = { over: 1, under: 1.3, beside: 0.5 };
+const ROOMS: Record<Room, { over: number; under: number; beside: number }> = {
+  none: { over: 0, under: 0, beside: 0 },
+  island: { over: 1, under: 1.3, beside: 0.5 },
+  garden: { over: 1.5, under: 2.9, beside: 1.5 },
+};
 
-function cameraOf({
-  plan,
-  screen,
-  bodies,
-  isDressed,
-}: Pick<World, 'plan' | 'screen' | 'bodies' | 'isDressed'>): Camera {
+function cameraOf({ plan, screen, bodies, room }: Pick<World, 'plan' | 'screen' | 'bodies' | 'room'>): Camera {
   const extent = extentOf(
     bodies.filter((body) => !body.leaves),
     plan.n,
   );
-  const { over, under, beside } = isDressed ? ROOM : { over: 0, under: 0, beside: 0 };
+  const { over, under, beside } = ROOMS[room];
   const around = {
     x: [extent.x[0] - beside, extent.x[1] + beside],
     z: [extent.z[0] - beside, extent.z[1] + beside],
@@ -214,9 +216,9 @@ export const worldOf = (pieces: readonly (Item & Place)[], plan: Plan, arrangeme
   );
 
 function start(bodies: Body[], plan: Plan, arrangement: number, screen: World['screen']): World {
-  const camera = cameraOf({ plan, bodies, screen, isDressed: false });
+  const camera = cameraOf({ plan, bodies, screen, room: 'none' });
   camera.yaw = YAW + bestFace(bodies, plan) * QUARTER;
-  return { screen, plan, bodies, isDressed: false, arrangement, camera, aim: { ...camera }, dip: 0, dipSpeed: 0 };
+  return { screen, plan, bodies, room: 'none', arrangement, camera, aim: { ...camera }, dip: 0, dipSpeed: 0 };
 }
 
 /** The same block on a screen of another size, such as after a turn of the phone. */
@@ -227,9 +229,9 @@ export function resizeWorld(world: World, screen: World['screen']): void {
 }
 
 /** A skin needs more room around the building than the plain cubes. */
-export function dressWorld(world: World, isDressed: boolean): void {
-  if (world.isDressed === isDressed) return;
-  world.isDressed = isDressed;
+export function dressWorld(world: World, room: Room): void {
+  if (world.room === room) return;
+  world.room = room;
   aimAtBlock(world);
 }
 

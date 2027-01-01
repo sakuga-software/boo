@@ -1,7 +1,17 @@
 import type { PullRequestReport } from '@sakuga-software/boo-core/report';
-import { useRouter } from 'expo-router';
+import { useIsFocused, useRouter } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { useMemo, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import {
+  Animated,
+  Pressable,
+  RefreshControl,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from 'react-native';
 import type { ListView } from '../pulls/list';
 import { CiRow, Ghost, PullsFrame } from '../pulls/pulls-frame';
 import { PullRow } from '../pulls/pull-row';
@@ -17,6 +27,7 @@ import { PALETTES } from '../ui/theme';
 import { usePalette } from '../ui/use-palette';
 import { BlockView, PIECE_COLORS } from './block-view';
 import { keptMerges, mergedOn } from './merged';
+import { realmOf } from './realm/files';
 import { useAway } from './use-away';
 import { useMemory } from './use-memory';
 import { useMerged } from './use-merged';
@@ -32,26 +43,63 @@ const SKIN_NAMES: Record<Skin, string> = {
   japan: 'Japan',
   cyberpunk: 'Cyberpunk',
 };
+/** The color of the words on a button of paper. */
+const PAPER_INK = '#2A1A12';
+/** The height of the two lines of the title. */
+const TITLE = 62;
+
 const pieces = (count: number, one: string, more: string) => `${count} ${count === 1 ? one : more}`;
 
 /** The home of the app: the block of all the pull requests, then the ones that wait for the person. */
 export function BlockHome() {
-  return <PullsFrame>{(view) => <Block view={view} />}</PullsFrame>;
+  const { skin, next } = useSkin();
+  const [isAway, setIsAway] = useState(false);
+  const isFocused = useIsFocused();
+  let sky: 'none' | 'behind' | 'away' = 'none';
+  if (realmOf(skin)) sky = isAway ? 'away' : 'behind';
+  return (
+    <PullsFrame sky={sky}>
+      {(view, top) => (
+        <>
+          {sky === 'behind' && isFocused ? <StatusBar style="light" /> : null}
+          <Block view={view} top={top} skin={skin} onSkin={next} isSeen={isFocused && !isAway} onAway={setIsAway} />
+        </>
+      )}
+    </PullsFrame>
+  );
 }
 
-function Block({ view }: { view: Extract<ListView, { at: Date }> }) {
+function Block({
+  view,
+  top,
+  skin,
+  onSkin,
+  isSeen,
+  onAway,
+}: {
+  view: Extract<ListView, { at: Date }>;
+  /** The height of the header that is over the sky. */
+  top: number;
+  skin: Skin;
+  onSkin: () => void;
+  isSeen: boolean;
+  /** The person scrolled the block away, or came back to it. */
+  onAway: (isAway: boolean) => void;
+}) {
   const palette = usePalette();
   const router = useRouter();
   const window = useWindowDimensions();
   const { pulls, refresh } = usePullsContext();
   const now = useNow();
   const [held, setHeld] = useState(false);
+  const [scrolled] = useState(() => new Animated.Value(0));
+  // The title goes away before it is under the header.
+  const titleOpacity = scrolled.interpolate({ inputRange: [0, 40], outputRange: [1, 0], extrapolate: 'clamp' });
   const [showsDrafts, setShowsDrafts] = useState(true);
   const { reports } = view;
   const [arrangement, setArrangement] = useState(0);
   // The date is enough for the merges: each tick of `now` must not make a new list.
   const today = dateOf(now);
-  const { skin, next: nextSkin } = useSkin();
   const memory = useMemory();
   const { merges, ready, complete } = useMerged(reports, today, memory.saved?.pieces);
   const hasList = memory.loaded && ready;
@@ -78,10 +126,13 @@ function Block({ view }: { view: Extract<ListView, { at: Date }> }) {
   if (needs.length > 0) headline = pieces(needs.length, 'piece needs you', 'pieces need you');
   else if (mergeable.length > 0) headline = pieces(mergeable.length, 'piece to merge', 'pieces to merge');
   if (all.length === 0) headline = 'No pull request';
+  const hasSky = realmOf(skin) !== undefined;
+  const title = hasSky ? PALETTES.dark : palette;
+  const shadow = hasSky && styles.onSky;
   const facts: { icon: IconName; color: string; text: string }[] = [
-    { icon: 'check', color: palette.tones.green, text: `${mergeable.length} ready` },
-    { icon: 'reviewing', color: palette.tones.blue, text: `${moving} in progress` },
-    { icon: 'merged', color: palette.tones.magenta, text: `${mergedOn(merges, today)} merged today` },
+    { icon: 'check', color: title.tones.green, text: `${mergeable.length} ready` },
+    { icon: 'reviewing', color: title.tones.blue, text: `${moving} in progress` },
+    { icon: 'merged', color: title.tones.magenta, text: `${mergedOn(merges, today)} merged today` },
   ];
 
   const show = (report: PullRequestReport) =>
@@ -95,25 +146,46 @@ function Block({ view }: { view: Extract<ListView, { at: Date }> }) {
   };
   // The sky of a skin is dark in both schemes.
   const on = skin === 'plain' ? palette : PALETTES.dark;
-  const chip = skin !== 'plain' && styles.chip;
-  const height = Math.max(240, Math.min(420, Math.round(window.height * 0.46)));
+  const chip = skin !== 'plain' && [styles.chip, hasSky && styles.paper];
+  const ink = hasSky ? PAPER_INK : undefined;
+  const height = Math.round(
+    hasSky ? Math.max(280, Math.min(500, window.height * 0.52)) : Math.max(240, Math.min(420, window.height * 0.46)),
+  );
+  const inset = hasSky ? top + TITLE : 0;
+  const end = inset + height - top;
+  const onScroll = Animated.event([{ nativeEvent: { contentOffset: { y: scrolled } } }], {
+    useNativeDriver: true,
+    listener: ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => onAway(nativeEvent.contentOffset.y > end),
+  });
 
   return (
-    <ScrollView
+    <Animated.ScrollView
       style={styles.grow}
       scrollEnabled={!held}
+      scrollEventThrottle={16}
+      onScroll={onScroll}
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
-      refreshControl={<RefreshControl refreshing={pulls.refreshing} onRefresh={refresh} tintColor={palette.muted} />}
+      refreshControl={
+        <RefreshControl
+          refreshing={pulls.refreshing}
+          onRefresh={refresh}
+          tintColor={title.muted}
+          progressViewOffset={top}
+        />
+      }
     >
-      <View style={styles.head}>
-        <Label weight={700} size={28} color={palette.text} style={styles.headline}>
+      <Animated.View
+        pointerEvents={hasSky ? 'none' : 'auto'}
+        style={[styles.head, hasSky && [styles.over, { top, opacity: titleOpacity }]]}
+      >
+        <Label weight={700} size={28} color={title.text} style={[styles.headline, shadow]}>
           {headline}
         </Label>
         {away ? (
           <View accessibilityRole="alert" style={styles.fact}>
-            <Icon name="clock" size={14} color={palette.accent} strokeWidth={2.4} />
-            <Label weight={600} size={14} color={palette.accentText}>
+            <Icon name="clock" size={14} color={title.accent} strokeWidth={2.4} />
+            <Label weight={600} size={14} color={title.accentText} style={shadow}>
               {`Since your last visit: ${away}`}
             </Label>
           </View>
@@ -122,14 +194,14 @@ function Block({ view }: { view: Extract<ListView, { at: Date }> }) {
             {facts.map(({ icon, color, text }) => (
               <View key={icon} style={styles.fact}>
                 <Icon name={icon} size={14} color={color} strokeWidth={2.4} />
-                <Label size={14} color={palette.muted}>
+                <Label size={14} color={hasSky ? title.text : palette.muted} style={shadow}>
                   {text}
                 </Label>
               </View>
             ))}
           </View>
         )}
-      </View>
+      </Animated.View>
       <View>
         {memory.loaded ? (
           <BlockView
@@ -144,10 +216,13 @@ function Block({ view }: { view: Extract<ListView, { at: Date }> }) {
             onHold={setHeld}
             arrangement={arrangement}
             skin={skin}
+            now={now}
+            inset={inset}
+            isSeen={isSeen}
             label={`A block of ${pieces(items.filter(({ ghost }) => !ghost).length, 'piece', 'pieces')}, one for each pull request. ${waiting.length} stick out. The List tab has each of them.`}
           />
         ) : (
-          <View style={{ height }} />
+          <View style={{ height: height + inset }} />
         )}
         <View style={styles.tools}>
           <Pressable
@@ -156,8 +231,8 @@ function Block({ view }: { view: Extract<ListView, { at: Date }> }) {
             onPress={() => setArrangement(arrangement + 1)}
             style={({ pressed }) => [styles.tool, chip, pressed && styles.pressed]}
           >
-            <Icon name="shuffle" size={18} color={on.muted} strokeWidth={2} />
-            <Label weight={600} size={13} color={on.text2}>
+            <Icon name="shuffle" size={18} color={ink ?? on.muted} strokeWidth={2} />
+            <Label weight={600} size={13} color={ink ?? on.text2}>
               Arrange
             </Label>
           </Pressable>
@@ -165,11 +240,11 @@ function Block({ view }: { view: Extract<ListView, { at: Date }> }) {
             accessibilityRole="button"
             accessibilityLabel={`Style of the block: ${SKIN_NAMES[skin]}`}
             accessibilityHint="Shows the next style"
-            onPress={nextSkin}
+            onPress={onSkin}
             style={({ pressed }) => [styles.tool, chip, pressed && styles.pressed]}
           >
-            <Icon name="brush" size={18} color={on.muted} strokeWidth={2} />
-            <Label weight={600} size={13} color={on.text2}>
+            <Icon name="brush" size={18} color={ink ?? on.muted} strokeWidth={2} />
+            <Label weight={600} size={13} color={ink ?? on.text2}>
               {SKIN_NAMES[skin]}
             </Label>
           </Pressable>
@@ -183,10 +258,10 @@ function Block({ view }: { view: Extract<ListView, { at: Date }> }) {
             style={({ pressed }) => [styles.drafts, chip, pressed && styles.pressed]}
           >
             <View style={[styles.swatch, { backgroundColor: PIECE_COLORS[on.scheme].draft }]} />
-            <Label weight={600} size={13} color={showsDrafts ? on.text2 : on.muted}>
+            <Label weight={600} size={13} color={ink ?? (showsDrafts ? on.text2 : on.muted)}>
               {pieces(drafts, 'draft', 'drafts')}
             </Label>
-            <Icon name={showsDrafts ? 'eye' : 'eyeOff'} size={17} color={on.muted} strokeWidth={2} />
+            <Icon name={showsDrafts ? 'eye' : 'eyeOff'} size={17} color={ink ?? on.muted} strokeWidth={2} />
           </Pressable>
         ) : null}
       </View>
@@ -233,7 +308,7 @@ function Block({ view }: { view: Extract<ListView, { at: Date }> }) {
           </Pressable>
         ) : null}
       </View>
-    </ScrollView>
+    </Animated.ScrollView>
   );
 }
 
@@ -262,6 +337,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     backgroundColor: 'rgba(15,13,20,0.62)',
   },
+  // A button must stand out on any hour of the sky.
+  paper: {
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#FFF3DA',
+    boxShadow: '0 2px 0 #C9A876, 0 8px 20px rgba(8,6,20,0.5)',
+  },
+  over: { position: 'absolute', left: 0, right: 0, zIndex: 1 },
+  onSky: { textShadowColor: 'rgba(10,8,24,0.65)', textShadowRadius: 8, textShadowOffset: { width: 0, height: 1 } },
   tools: { position: 'absolute', left: 12, bottom: 0, flexDirection: 'row', gap: 6 },
   tool: { height: 44, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center', gap: 6 },
   swatch: { width: 11, height: 11, borderRadius: 3 },

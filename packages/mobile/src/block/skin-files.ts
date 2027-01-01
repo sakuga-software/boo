@@ -14,10 +14,6 @@ const FILES: Record<Theme, { atlas: number; sky: number }> = {
     atlas: require('../../assets/skins/medieval.png') as number,
     sky: require('../../assets/skins/medieval-sky.jpg') as number,
   },
-  japan: {
-    atlas: require('../../assets/skins/japan.png') as number,
-    sky: require('../../assets/skins/japan-sky.jpg') as number,
-  },
   cyberpunk: {
     atlas: require('../../assets/skins/cyberpunk.png') as number,
     sky: require('../../assets/skins/cyberpunk-sky.jpg') as number,
