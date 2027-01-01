@@ -50,7 +50,7 @@ export const PIECE_COLORS: Record<'light' | 'dark', Record<Kind | 'gap', string>
   },
 };
 
-const PARTS = (hex: string): Color => {
+const partsOf = (hex: string): Color => {
   const value = Number.parseInt(hex.slice(1), 16);
   return [(value >> 16) / 255, ((value >> 8) & 255) / 255, (value & 255) / 255];
 };
@@ -59,12 +59,12 @@ const COLORS: Record<'light' | 'dark', Colors> = { light: colorsOf('light'), dar
 function colorsOf(scheme: 'light' | 'dark'): Colors {
   const { needs, ready, progress, draft, merged, gap } = PIECE_COLORS[scheme];
   return {
-    needs: PARTS(needs),
-    ready: PARTS(ready),
-    progress: PARTS(progress),
-    draft: PARTS(draft),
-    merged: PARTS(merged),
-    line: PARTS(gap),
+    needs: partsOf(needs),
+    ready: partsOf(ready),
+    progress: partsOf(progress),
+    draft: partsOf(draft),
+    merged: partsOf(merged),
+    line: partsOf(gap),
   };
 }
 
@@ -83,6 +83,8 @@ interface Engine {
   finger: Point;
   arrangement: number;
   skin: Skin;
+  /** The view is on the screen: after that, its graphics context is gone. */
+  isOpen: boolean;
   /** The skin whose picture is in the graphics chip. */
   painted: Skin;
   scheme: Palette['scheme'];
@@ -145,6 +147,7 @@ export function BlockView({
     finger: [0, 0],
     arrangement: 0,
     skin,
+    isOpen: true,
     painted: 'plain',
     scheme: palette.scheme,
     synced: false,
@@ -154,7 +157,7 @@ export function BlockView({
   }, [onRest]);
   const [run] = useState(() => () => {
     const state = engine.current;
-    if (state.frame !== undefined) return;
+    if (state.frame !== undefined || !state.isOpen) return;
     state.last = performance.now();
     const step = (now: number) => {
       const { world } = state;
@@ -186,6 +189,7 @@ export function BlockView({
   useEffect(() => {
     const state = engine.current;
     let mounted = true;
+    state.isOpen = true;
     const setCalm = (calm: boolean) => {
       if (!mounted || state.calm === calm) return;
       state.calm = calm;
@@ -196,6 +200,7 @@ export function BlockView({
     void AccessibilityInfo.isReduceMotionEnabled().then(setCalm, () => {});
     return () => {
       mounted = false;
+      state.isOpen = false;
       read.remove();
       if (state.frame !== undefined) cancelAnimationFrame(state.frame);
       state.frame = undefined;
@@ -243,7 +248,7 @@ export function BlockView({
     state.skin = skin;
     if (!hasChip) return;
     const show = (source?: Awaited<ReturnType<typeof loadAtlas>>) => {
-      if (state.skin !== skin || !state.chip) return;
+      if (state.skin !== skin || !state.chip || !state.isOpen) return;
       state.chip.renderer.setAtlas(source);
       state.painted = skin;
       if (state.world) dressWorld(state.world, skin !== 'plain');

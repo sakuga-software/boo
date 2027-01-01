@@ -108,7 +108,6 @@ export interface Renderer {
   /** The shapes of the pieces. They stay in the graphics chip until the next call. */
   setMeshes(meshes: readonly PieceMesh[]): void;
   draw(view: View, states: readonly PieceState[], pixels: { width: number; height: number }): void;
-  dispose(): void;
 }
 
 const NAMES = [
@@ -257,12 +256,6 @@ export function createRenderer(gl: WebGL2RenderingContext): Renderer {
       gl.uniform1f(at.uCut, 0.05);
       for (const index of faint) put(index, 'solid');
       for (const index of faint) put(index, 'clear');
-    },
-    dispose() {
-      gl.deleteBuffer(buffer);
-      gl.deleteTexture(atlas);
-      gl.deleteTexture(plain);
-      gl.deleteProgram(program);
     },
   };
 }
