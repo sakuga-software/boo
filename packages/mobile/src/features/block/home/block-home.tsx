@@ -157,7 +157,7 @@ function Block({
   const show = (report: PullRequestReport) => {
     scroll.current?.scrollTo({ y: 0 });
     // The sheet stays open when the person goes from one piece to another.
-    if (opened) router.setParams(routeOf(report));
+    if (opened) router.setParams({ ...routeOf(report), mergedAt: undefined });
     else router.push({ pathname: '/pull/[owner]/[repo]/[number]', params: routeOf(report) });
   };
   const openKey = (key: string | undefined) => {

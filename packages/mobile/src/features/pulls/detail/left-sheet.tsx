@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import type { LeftState } from './use-left-pull';
 import type { LeftPull } from './merged';
 import { JobCells } from '../jobs/job-cells';
@@ -15,6 +15,8 @@ import { formatTime } from '@/ui/time';
 /** Who merged it and when. A tap goes to its day. */
 function Merge({ pull, palette, now }: { pull: LeftPull & { mergedAt: string }; palette: Palette; now: Date }) {
   const router = useRouter();
+  // With a large text, the name needs all the width.
+  const isLarge = useWindowDimensions().fontScale > 1.3;
   const at = new Date(pull.mergedAt);
   const date = dateOf(at);
   const when = `${dayTitle(date, now)} at ${formatTime(at)}`;
@@ -47,9 +49,11 @@ function Merge({ pull, palette, now }: { pull: LeftPull & { mergedAt: string }; 
             {when}
           </Label>
         </View>
-        <Label weight={600} size={13} color={palette.accentText}>
-          See the day
-        </Label>
+        {isLarge ? null : (
+          <Label weight={600} size={13} color={palette.accentText}>
+            See the day
+          </Label>
+        )}
         <Icon name="chevronRight" size={14} color={palette.muted} />
       </Pressable>
     </Card>
