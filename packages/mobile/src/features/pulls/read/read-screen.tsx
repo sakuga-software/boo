@@ -1,40 +1,27 @@
-import { blocksOf, reviewNote, type Block, type MediaLink, type ReadFile } from '@sakuga-software/boo-core/reading';
+import { blocksOf, reviewNote, type Block, type MediaLink, type PullReading } from '@sakuga-software/boo-core/reading';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { useState, type ReactNode } from 'react';
-import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ActivityIndicator, Linking, Pressable, SectionList, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scoreTone } from '../detail/detail';
 import { usePullsContext } from '../state/pulls-context';
-import { diffLines, headsDiffer, noPatch, sortedMedia, verdictOf, type DiffLine, type Verdict } from './reading';
+import { FileHeader, MONO, PieceView } from './file-view';
+import { MediaView } from './media-view';
+import { More } from './more';
+import { headsDiffer, verdictOf, type Verdict } from './reading';
+import { piecesOf, sectionsOf, type FileSection, type Piece } from './sections';
 import { shortName } from '../list/triage';
 import { useReading } from './use-reading';
 import { useRelayContext } from '@/features/relay/relay-context';
 import { Icon } from '@/ui/icon';
-import { BigButton, Card, divider, GroupTitle, Label, Notice, Pips, Well } from '@/ui/kit';
-import { tint, type Palette } from '@/ui/theme';
+import { BigButton, Card, GroupTitle, Label, Notice, Pips } from '@/ui/kit';
+import type { Palette } from '@/ui/theme';
 import { usePalette } from '@/ui/use-palette';
 
-const FEW_BLOCKS = 6;
-const FEW_FILES = 30;
-const LINES_AT_ONCE = 200;
-const MEDIA_ICON = { video: 'play', image: 'image', file: 'file' } as const;
-const MEDIA_WORD = { video: 'Recording', image: 'Picture', file: 'File' } as const;
-const MONO = Platform.select({ ios: 'Menlo', default: 'monospace' });
-
-function More({ palette, label, onPress }: { palette: Palette; label: string; onPress: () => void }) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={onPress}
-      style={({ pressed }) => [styles.more, pressed && styles.pressed]}
-    >
-      <Label weight={600} size={14} color={palette.accentText}>
-        {label}
-      </Label>
-    </Pressable>
-  );
-}
+// The files must not be far under the description.
+const FEW_BLOCKS = 4;
+const NO_FILES: PullReading['files'] = [];
 
 function VerdictCard({ verdict, note, palette }: { verdict: Verdict; note: string | undefined; palette: Palette }) {
   const color = palette.tones[verdict.tone];
@@ -69,40 +56,6 @@ function VerdictCard({ verdict, note, palette }: { verdict: Verdict; note: strin
         </Label>
       ) : null}
     </Card>
-  );
-}
-
-function Media({
-  media,
-  palette,
-  onOpen,
-}: {
-  media: readonly MediaLink[];
-  palette: Palette;
-  onOpen: (link: MediaLink) => void;
-}) {
-  if (media.length === 0) return null;
-  return (
-    <View style={styles.section}>
-      <GroupTitle palette={palette} title="Recordings and pictures" count={String(media.length)} />
-      <Card palette={palette}>
-        {media.map((link, index) => (
-          <Pressable
-            key={link.url}
-            accessibilityRole="link"
-            accessibilityLabel={`${MEDIA_WORD[link.kind]}: ${link.name}`}
-            onPress={() => onOpen(link)}
-            style={({ pressed }) => [styles.media, divider(palette, index), pressed && styles.pressed]}
-          >
-            <Well palette={palette} icon={MEDIA_ICON[link.kind]} color={palette.accent} size={36} iconSize={18} />
-            <Label weight={600} size={15} color={palette.text} lines={2} style={styles.grow}>
-              {link.name}
-            </Label>
-            <Icon name="chevronRight" size={14} color={palette.muted} />
-          </Pressable>
-        ))}
-      </Card>
-    </View>
   );
 }
 
@@ -155,116 +108,11 @@ function Description({ body, palette }: { body: string; palette: Palette }) {
   );
 }
 
-function Diff({ file, palette, onOpen }: { file: ReadFile; palette: Palette; onOpen: () => void }) {
-  const [limit, setLimit] = useState(LINES_AT_ONCE);
-  if (file.patch === null)
-    return (
-      <View style={styles.noPatch}>
-        <Label size={14} color={palette.muted} lines={2}>
-          {noPatch(file)}
-        </Label>
-        <More palette={palette} label="Open on GitHub" onPress={onOpen} />
-      </View>
-    );
-  const lines = diffLines(file.patch);
-  const color: Record<DiffLine['kind'], string> = {
-    add: palette.tones.green,
-    del: palette.tones.red,
-    same: palette.text2,
-    hunk: palette.muted,
-  };
-  const ground: Record<DiffLine['kind'], string | undefined> = {
-    add: tint(palette.tones.green, 0.12),
-    del: tint(palette.tones.red, 0.12),
-    same: undefined,
-    hunk: palette.background,
-  };
-  const left = lines.length - limit;
+function FilesTitle({ title, palette }: { title: FileSection['title']; palette: Palette }) {
+  if (!title) return null;
   return (
-    <View style={styles.diff}>
-      {lines.slice(0, limit).map((line, index) => (
-        <Text key={index} style={[styles.line, { color: color[line.kind], backgroundColor: ground[line.kind] }]}>
-          {line.text || ' '}
-        </Text>
-      ))}
-      {left > 0 ? (
-        <More
-          palette={palette}
-          label={`Show ${Math.min(left, LINES_AT_ONCE)} more lines`}
-          onPress={() => setLimit(limit + LINES_AT_ONCE)}
-        />
-      ) : null}
-      {left <= 0 && file.cut ? <More palette={palette} label="Read the rest on GitHub" onPress={onOpen} /> : null}
-    </View>
-  );
-}
-
-function Files({
-  files,
-  moreFiles,
-  palette,
-  onOpen,
-}: {
-  files: readonly ReadFile[];
-  moreFiles: boolean;
-  palette: Palette;
-  onOpen: () => void;
-}) {
-  const [opened, setOpened] = useState<string>();
-  const [all, setAll] = useState(false);
-  const shown = all ? files : files.slice(0, FEW_FILES);
-  return (
-    <View style={styles.section}>
-      <GroupTitle palette={palette} title="Files" count={`${files.length}${moreFiles ? '+' : ''}`} />
-      <Card palette={palette} style={styles.files}>
-        {shown.map((file, index) => {
-          const open = opened === file.path;
-          const slash = file.path.lastIndexOf('/');
-          const folder = file.path.slice(0, Math.max(0, slash));
-          return (
-            <View key={file.path} style={divider(palette, index)}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ expanded: open }}
-                accessibilityLabel={`${file.path}, ${file.status}, ${file.additions} added, ${file.deletions} removed`}
-                onPress={() => setOpened(open ? undefined : file.path)}
-                style={({ pressed }) => [styles.file, pressed && styles.pressed]}
-              >
-                <View style={styles.grow}>
-                  <Label weight={600} size={15} color={palette.text}>
-                    {file.path.slice(slash + 1)}
-                  </Label>
-                  {folder ? (
-                    <Label size={13} color={palette.muted}>
-                      {folder}
-                    </Label>
-                  ) : null}
-                </View>
-                {file.additions > 0 ? (
-                  <Label weight={600} size={13} color={palette.tones.green}>{`+${file.additions}`}</Label>
-                ) : null}
-                {file.deletions > 0 ? (
-                  <Label weight={600} size={13} color={palette.tones.red}>{`−${file.deletions}`}</Label>
-                ) : null}
-                <View style={open ? styles.turned : undefined}>
-                  <Icon name="chevronRight" size={14} color={palette.muted} />
-                </View>
-              </Pressable>
-              {open ? <Diff file={file} palette={palette} onOpen={onOpen} /> : null}
-            </View>
-          );
-        })}
-        {shown.length < files.length ? (
-          <More
-            palette={palette}
-            label={`Show ${files.length - shown.length} more files`}
-            onPress={() => setAll(true)}
-          />
-        ) : null}
-        {shown.length === files.length && moreFiles ? (
-          <More palette={palette} label="See the other files on GitHub" onPress={onOpen} />
-        ) : null}
-      </Card>
+    <View style={styles.filesTitle}>
+      <GroupTitle palette={palette} title={title.text} count={String(title.count)} />
     </View>
   );
 }
@@ -284,6 +132,28 @@ export function ReadScreen() {
   const [firstHead, setFirstHead] = useState<string>();
   const reading = state.status === 'ready' ? state.reading : undefined;
   if (reading && firstHead === undefined) setFirstHead(reading.head);
+
+  const files = reading?.files ?? NO_FILES;
+  const pieces = useMemo(() => new Map(files.map((file) => [file.path, piecesOf(file)])), [files]);
+  // The files that the person folded, or opened if they started folded.
+  const [toggled, setToggled] = useState<ReadonlySet<string>>(new Set());
+  const sections = useMemo(() => sectionsOf(files, pieces, toggled), [files, pieces, toggled]);
+  const list = useRef<SectionList<Piece, FileSection>>(null);
+  const [headerEnd, setHeaderEnd] = useState(0);
+  const fold = useCallback(
+    (path: string, top: number) => {
+      setToggled((before) => {
+        const next = new Set(before);
+        if (!next.delete(path)) next.add(path);
+        return next;
+      });
+      // The name of a file that scrolls stays at the top. After the fold, its real place is above the screen.
+      if (top > headerEnd + 1) return;
+      const sectionIndex = sections.findIndex(({ key }) => key === path);
+      requestAnimationFrame(() => list.current?.scrollToLocation({ sectionIndex, itemIndex: 0, animated: false }));
+    },
+    [headerEnd, sections],
+  );
   if (relay.state.status !== 'signedIn') return <Redirect href="/" />;
 
   const url = report?.url ?? `https://github.com/${owner}/${repo}/pull/${number}`;
@@ -337,26 +207,31 @@ export function ReadScreen() {
             </Label>
           </Notice>
         ) : null}
-        <Media media={sortedMedia(state.reading.media)} palette={palette} onOpen={openMedia} />
+        <MediaView media={state.reading.media} palette={palette} onOpen={openMedia} />
         <Description body={state.reading.body} palette={palette} />
-        <Files
-          files={state.reading.files}
-          moreFiles={state.reading.moreFiles}
-          palette={palette}
-          onOpen={() => openGitHub('/files')}
-        />
+        {state.reading.files.length === 0 ? (
+          <Label size={14} color={palette.muted}>
+            No file changes.
+          </Label>
+        ) : null}
       </>
     );
 
   return (
     <View style={[styles.screen, { backgroundColor: palette.background }]}>
-      <View style={[styles.header, { paddingTop: insets.top + 4 }]}>
+      <View
+        onLayout={({ nativeEvent }) => setHeaderEnd(nativeEvent.layout.height)}
+        style={[styles.header, { paddingTop: insets.top + 4 }]}
+      >
         <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={back} hitSlop={8} style={styles.icon}>
           <Icon name="chevronLeft" size={22} color={palette.accent} />
         </Pressable>
-        <Label weight={700} size={18} color={palette.text} style={styles.grow}>
-          {`Read ${repo}#${number}`}
-        </Label>
+        <View accessible accessibilityRole="header" accessibilityLabel={`Read ${repo} ${number}`} style={styles.name}>
+          <Label weight={700} size={18} color={palette.text} style={styles.shrink}>
+            {`Read ${repo}`}
+          </Label>
+          <Label weight={700} size={18} color={palette.text}>{`#${number}`}</Label>
+        </View>
         <Pressable
           accessibilityRole="link"
           accessibilityLabel="Open on GitHub"
@@ -366,30 +241,59 @@ export function ReadScreen() {
           <Icon name="external" size={20} color={palette.accent} strokeWidth={1.9} />
         </Pressable>
       </View>
-      <ScrollView
-        style={styles.grow}
-        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 20 }]}
+      <SectionList
+        ref={list}
+        sections={sections}
+        keyExtractor={({ key }) => key}
+        stickySectionHeadersEnabled
+        initialNumToRender={6}
+        maxToRenderPerBatch={4}
+        windowSize={7}
+        // The place of a name that the person never scrolled to is not known: the list stays where it is.
+        onScrollToIndexFailed={() => {}}
         showsVerticalScrollIndicator={false}
-      >
-        {report ? (
+        contentContainerStyle={{ paddingBottom: insets.bottom + 20 }}
+        ListHeaderComponent={
           <>
-            <Label weight={600} size={20} color={palette.text} lines={3} style={styles.title}>
-              {report.title || 'No title'}
-            </Label>
-            <VerdictCard
-              verdict={verdictOf(report, reports, reading)}
-              note={reading && reviewNote(reading.body)}
-              palette={palette}
-            />
+            <View style={styles.content}>
+              {report ? (
+                <>
+                  <Label weight={600} size={20} color={palette.text} lines={3} style={styles.title}>
+                    {report.title || 'No title'}
+                  </Label>
+                  <VerdictCard
+                    verdict={verdictOf(report, reports, reading)}
+                    note={reading && reviewNote(reading.body)}
+                    palette={palette}
+                  />
+                </>
+              ) : null}
+              {body}
+              {failedToOpen ? (
+                <Label size={13} color={palette.tones.red} lines={3}>
+                  {`The phone could not open ${failedToOpen}.`}
+                </Label>
+              ) : null}
+            </View>
+            <FilesTitle title={sections[0]?.title} palette={palette} />
           </>
-        ) : null}
-        {body}
-        {failedToOpen ? (
-          <Label size={13} color={palette.tones.red} lines={3}>
-            {`The phone could not open ${failedToOpen}.`}
-          </Label>
-        ) : null}
-      </ScrollView>
+        }
+        renderSectionHeader={({ section }) => <FileHeader section={section} palette={palette} onPress={fold} />}
+        renderItem={({ item }) => <PieceView piece={item} palette={palette} onOpen={() => openGitHub('/files')} />}
+        renderSectionFooter={({ section }) => (
+          <FilesTitle title={sections[sections.indexOf(section) + 1]?.title} palette={palette} />
+        )}
+        ListFooterComponent={
+          reading?.moreFiles ? (
+            <View style={styles.more}>
+              <Label size={14} color={palette.muted} lines={3} style={styles.centered}>
+                {`The relay gives the first ${files.length} files. GitHub has more.`}
+              </Label>
+              <More palette={palette} label="See the other files on GitHub" onPress={() => openGitHub('/files')} />
+            </View>
+          ) : null
+        }
+      />
       {report?.state === 'ready to merge' && reading && !headsDiffer(report, reading) ? (
         <View
           style={[
@@ -424,6 +328,10 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 8, paddingBottom: 6 },
   icon: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   grow: { flex: 1, minWidth: 0 },
+  name: { flex: 1, minWidth: 0, flexDirection: 'row' },
+  shrink: { flexShrink: 1 },
+  filesTitle: { paddingHorizontal: 16, paddingTop: 20, paddingBottom: 8 },
+  more: { paddingTop: 16, paddingHorizontal: 16 },
   pressed: { opacity: 0.6 },
   content: { paddingHorizontal: 16, paddingTop: 2, gap: 18 },
   title: { lineHeight: 25 },
@@ -433,34 +341,12 @@ const styles = StyleSheet.create({
   score: { alignItems: 'flex-end', gap: 5 },
   proof: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   note: { lineHeight: 20, paddingTop: 2 },
-  media: {
-    minHeight: 56,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingVertical: 8,
-    paddingHorizontal: 14,
-  },
   description: { paddingVertical: 14, paddingHorizontal: 16, gap: 10 },
   heading: { paddingTop: 4 },
   prose: { lineHeight: 22 },
   item: { flexDirection: 'row', gap: 10 },
   bullet: { width: 5, height: 5, borderRadius: 3, marginTop: 9 },
   code: { fontFamily: MONO, fontSize: 12, lineHeight: 17, padding: 10, borderRadius: 8, overflow: 'hidden' },
-  files: { overflow: 'hidden' },
-  file: {
-    minHeight: 54,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingVertical: 7,
-    paddingHorizontal: 14,
-  },
-  turned: { transform: [{ rotate: '90deg' }] },
-  diff: { paddingBottom: 6 },
-  line: { fontFamily: MONO, fontSize: 12, lineHeight: 18, paddingHorizontal: 14 },
-  noPatch: { paddingHorizontal: 14, paddingBottom: 6 },
-  more: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   waiting: { alignItems: 'center', gap: 12, paddingVertical: 32 },
   centered: { textAlign: 'center' },
   bar: { flexDirection: 'row', paddingTop: 10, paddingHorizontal: 16, borderTopWidth: StyleSheet.hairlineWidth * 2 },
