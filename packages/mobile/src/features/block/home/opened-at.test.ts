@@ -19,6 +19,11 @@ test('a screen over the sheet keeps the piece, and the block draws nothing', () 
   });
 });
 
+test('a screen that is not of the sheet lets the piece go', () => {
+  for (const path of ['/day/2027-01-02', '/snooze', '/ci'])
+    assert.deepEqual(go('/', '/pull/acme/web/12', path), { isHere: true, key: undefined, isSeen: false }, path);
+});
+
 test('a sheet over another tab does not move the block', () => {
   assert.deepEqual(go('/', '/list', '/pull/acme/web/12'), { isHere: false, key: undefined, isSeen: false });
   assert.equal(go('/list', '/', '/pull/acme/web/12').key, 'acme/web#12');

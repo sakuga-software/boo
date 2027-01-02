@@ -14,7 +14,9 @@ export function openedAt(before: Opened | undefined, path: string): Opened {
   if (/^\/(list|activity|settings)$/.test(path)) return { isHere: false, key: undefined, isSeen: false };
   const isHere = before?.isHere ?? true;
   if (!isHere) return { isHere, key: undefined, isSeen: false };
-  if (!sheet) return { isHere, key: before?.key, isSeen: false };
+  // These screens come over the sheet: the person goes back to it.
+  const isOverSheet = /^\/(read|checks|merge)\//.test(path);
+  if (!sheet) return { isHere, key: isOverSheet ? before?.key : undefined, isSeen: false };
   const [, owner, repo, number] = sheet;
   return { isHere, key: `${owner}/${repo}#${number}`, isSeen: true };
 }
