@@ -3,6 +3,7 @@ import type { Plan } from '../../world/city';
 import { markFace, type Face } from '../../world/mark';
 import { keyOf, noise, type Cell } from '../../world/shape';
 import type { Body } from '../../world/world';
+import { holdFloors } from './brackets';
 import { corners, LAYER, mul, type P3, type Pen } from './pen';
 import type { Surroundings } from './realm';
 import type { Mesh } from './vertex';
@@ -97,11 +98,11 @@ export interface Craft<Name extends string, L extends BaseLook> {
   eave(job: Omit<WallJob<Name, L>, 'hasEave' | 'isFront'>): void;
   /** The windows, and what hangs on the wall. */
   opening(job: WallJob<Name, L>): void;
-  /** What is in front of the wall of a draft. */
-  scaffold(job: Omit<WallJob<Name, L>, 'hasEave' | 'isFront'>): void;
+  /** What is on the wall of a draft, in place of a window. */
+  site(job: Omit<WallJob<Name, L>, 'hasEave' | 'isFront'>): void;
   worksite(pen: Pen<Name>, tops: readonly Cell[], seed: number): void;
-  /** What holds the cells that hang. */
-  stilts(pen: Pen<Name>, cells: readonly Cell[], around: Surroundings, look: L): void;
+  /** What holds a floor that hangs, on the wall under it. */
+  bracket(pen: Pen<Name>, face: Face, look: L): void;
 }
 
 const NO_EDGE = 0.02;
@@ -148,7 +149,7 @@ export function houseMesh<Name extends string, L extends BaseLook>(
     top(work, cell);
   }
   pen.end = undefined;
-  craft.stilts(pen, body.cells, around, look);
+  holdFloors(pen, body.cells, around, look.wood, (face) => craft.bracket(pen, face, look));
   if (look.isDraft) craft.worksite(pen, tops, body.seed);
   return pen.mesh;
 }
@@ -261,7 +262,7 @@ function wall<Name extends string, L extends BaseLook>(work: Work<Name, L>, face
   };
   craft.surface(job);
   if (isHidden) return;
-  if (look.isDraft) return craft.scaffold(job);
+  if (look.isDraft) return craft.site(job);
   const hasEave = !isOwn(x, y + 1, z) && !roofed.has(key);
   if (hasEave) craft.eave(job);
   if (body.glyph && isSameFace(work.marked, face))

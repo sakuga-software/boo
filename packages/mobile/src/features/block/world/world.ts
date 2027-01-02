@@ -94,7 +94,19 @@ export interface Body extends Place, Item {
   shown: number;
   /** From -1 to 1: 1 for the piece that the person looks at, and -1 for the others meanwhile. 0: nobody chose one. */
   lit: number;
+  /** The seconds since its merge started, and less than 0 before. Undefined: no merge goes on. */
+  merge: number | undefined;
+  /** 1 when it changes its state, then 0: the flash hides the change of its color. */
+  flash: number;
+  /** From 0 to 1: the light of a merge near it that goes through the block. */
+  wave: number;
   leaves: boolean;
+}
+
+/** The light that a merge sends through the block. */
+interface Wave {
+  from: Cell;
+  age: number;
 }
 
 export interface Camera {
@@ -135,12 +147,20 @@ export interface World {
   /** The block goes down a little when a piece falls on it, in points. */
   dip: number;
   dipSpeed: number;
+  waves: Wave[];
+  /** The seconds before the block goes back to what waits, after the last merge. */
+  returns: number;
 }
 
 const GRAVITY = 2_600;
 const GHOST = 0.14;
 // Red comes out the most: a large piece that can wait must not be louder than a small one that needs the person.
 export const OUT: Record<Kind, number> = { needs: 0.52, ready: 0.24, progress: 0, draft: 0, merged: 0 };
+/** A merge: the piece comes out, then it goes home in the building. In seconds, and in cells. */
+export const MERGE = { start: -0.35, pull: 0.5, hit: 0.64, far: 0.8, apart: 0.45, all: 2, stay: 1.6 } as const;
+/** The seconds that the light takes for a cell, and the ones that it stays on a piece. */
+const WAVE = { cell: 0.075, stay: 0.55 } as const;
+const FLASH = { merge: 1, change: 0.55, time: 1.1 } as const;
 /** How much a piece waits for the person. */
 const weightOf = ({ kind }: Item) => ({ needs: 5, ready: 1, progress: 0, draft: 0, merged: 0 })[kind];
 const staying = (world: World) => world.bodies.filter((body) => !body.leaves);
@@ -187,6 +207,9 @@ const bodyOf = (item: Item, place: Place, plan: Plan): Body => ({
   solid: item.ghost ? GHOST : 1,
   shown: 1,
   lit: 0,
+  merge: undefined,
+  flash: 0,
+  wave: 0,
   leaves: false,
 });
 
@@ -243,6 +266,8 @@ function start(bodies: Body[], plan: Plan, arrangement: number, screen: World['s
     aim: { ...camera },
     dip: 0,
     dipSpeed: 0,
+    waves: [],
+    returns: 0,
   };
 }
 
@@ -287,6 +312,18 @@ export function faceWorld(world: World): void {
 export function turnBehind(world: World): void {
   turnTo(world, bestFace(waitingBehind(world), world.plan));
 }
+
+/** A merge is a moment to see: the block turns to it if this face does not show it. */
+function faceMerges(world: World, merging: readonly Body[]): void {
+  if (world.focus || world.zoom > 1) return;
+  const face = faceOf(world.aim.yaw);
+  if (merging.every((body) => showsFrom(body, world.plan, face))) return;
+  const counts = FACES.map((at) => merging.filter((body) => showsFrom(body, world.plan, at)).length);
+  turnTo(world, counts.indexOf(Math.max(...counts)));
+}
+
+/** The person did not leave the block between two faces. */
+const isOnFace = ({ aim }: World) => Math.abs(aim.yaw - YAW - Math.round((aim.yaw - YAW) / QUARTER) * QUARTER) < 0.01;
 
 /** Turns to a face by the shortest way. */
 function turnTo(world: World, face: number): void {
@@ -407,6 +444,14 @@ export function syncWorld(world: World, items: readonly Item[], partial = false)
       body.leaves = true;
       continue;
     }
+    next.delete(body.key);
+    if (item.kind === 'merged' && body.kind !== 'merged') {
+      body.merge ??= MERGE.start;
+      if (item.mergedAt) body.mergedAt = item.mergedAt;
+      continue;
+    }
+    body.merge = undefined;
+    if (item.kind !== body.kind && (item.kind === 'needs' || item.kind === 'ready')) body.flash = FLASH.change;
     body.kind = item.kind;
     if (item.kind !== 'merged') body.lines = item.lines;
     if (item.mergedAt) body.mergedAt = item.mergedAt;
@@ -415,7 +460,6 @@ export function syncWorld(world: World, items: readonly Item[], partial = false)
     else delete body.glyph;
     if (item.pace) body.pace = item.pace;
     else delete body.pace;
-    next.delete(body.key);
   }
   let count = 0;
   for (const item of items) {
@@ -426,8 +470,67 @@ export function syncWorld(world: World, items: readonly Item[], partial = false)
   }
   tidy(world);
   aimAtBlock(world);
+  const merging = staying(world).filter(({ merge }) => merge !== undefined);
+  // Many merges come one after the other, in a short time.
+  const step = Math.min(MERGE.apart, MERGE.all / Math.max(1, merging.length));
+  merging.forEach((body, index) => {
+    if (body.merge === MERGE.start) body.merge -= index * step;
+  });
   // A block that the person turned stays as it is: the screen turns it back later.
-  if (Math.abs(world.aim.yaw - YAW - Math.round((world.aim.yaw - YAW) / QUARTER) * QUARTER) < 0.01) faceWorld(world);
+  if (!isOnFace(world)) return;
+  if (merging.length > 0) faceMerges(world, merging);
+  else faceWorld(world);
+}
+
+function toMerged(body: Body): void {
+  body.kind = 'merged';
+  body.merge = undefined;
+  delete body.glyph;
+  delete body.pace;
+}
+
+/** Moves a piece that merges. It returns true when it hits the building. */
+function stepMerge(body: Body, dt: number): boolean {
+  const before = body.merge!;
+  const age = before + dt;
+  body.merge = age;
+  body.outSpeed = 0;
+  if (age <= 0) return false;
+  const rest = OUT[body.kind];
+  if (age < MERGE.pull) {
+    const part = 1 - (1 - age / MERGE.pull) ** 3;
+    body.out = Math.max(body.out, rest + (MERGE.far - rest) * part);
+    return false;
+  }
+  const part = Math.min(1, (age - MERGE.pull) / (MERGE.hit - MERGE.pull));
+  body.out = MERGE.far * (1 - part * part);
+  return part === 1;
+}
+
+const meanOf = ({ cells }: Place): Cell => {
+  const mean = (axis: 0 | 1 | 2) => cells.reduce((sum, cell) => sum + cell[axis], 0) / cells.length;
+  return [mean(0), mean(1), mean(2)];
+};
+
+/** Moves the light of the merges. It returns true while there is some. */
+function stepWaves(world: World, dt: number): boolean {
+  if (world.waves.length === 0) return false;
+  for (const wave of world.waves) wave.age += dt;
+  let isLit = false;
+  for (const body of world.bodies) {
+    const at = meanOf(body);
+    body.wave = 0;
+    for (const { from, age } of world.waves) {
+      const far = Math.hypot(at[0] - from[0], at[1] - from[1], at[2] - from[2]);
+      const part = (age - far * WAVE.cell) / WAVE.stay;
+      if (part >= 1) continue;
+      isLit = true;
+      // The light is weaker far from the merge.
+      if (part > 0) body.wave = Math.max(body.wave, Math.sin(part * Math.PI) / (1 + far * 0.12));
+    }
+  }
+  if (!isLit) world.waves = [];
+  return true;
 }
 
 /** The tower is too slim or too flat, or it has holes on its sides: the pieces grow again, in the same order. */
@@ -498,6 +601,7 @@ export function stepWorld(world: World, dt: number, calm = false, dragged = fals
 
   let left = false;
   let hit = 0;
+  let isMergeDone = false;
   for (const body of world.bodies) {
     if (body.leaves) {
       body.shown = calm ? 0 : Math.max(0, body.shown - dt * 4.5);
@@ -507,7 +611,23 @@ export function stepWorld(world: World, dt: number, calm = false, dragged = fals
     }
     body.solid = toward(body.solid, body.ghost ? GHOST : 1);
     body.lit = toward(body.lit, litOf(world, body));
-    const gap = OUT[body.kind] - body.out;
+    if (body.merge !== undefined) {
+      moves = true;
+      if (calm) toMerged(body);
+      // A piece that still falls merges after its fall.
+      else if (body.drop === 0 && body.wait <= 0 && stepMerge(body, dt)) {
+        toMerged(body);
+        body.flash = FLASH.merge;
+        world.waves.push({ from: meanOf(body), age: 0 });
+        world.dipSpeed += 70;
+        isMergeDone = true;
+      }
+    }
+    if (body.flash > 0) {
+      body.flash = calm ? 0 : Math.max(0, body.flash - dt / FLASH.time);
+      moves = true;
+    }
+    const gap = body.merge === undefined ? OUT[body.kind] - body.out : 0;
     // A piece comes out only after its fall.
     if (body.drop === 0 && (Math.abs(gap) > 0.002 || Math.abs(body.outSpeed) > 0.02)) {
       body.outSpeed += (gap * 420 - body.outSpeed * 26) * dt;
@@ -536,6 +656,16 @@ export function stepWorld(world: World, dt: number, calm = false, dragged = fals
       body.fresh = Math.max(0, body.fresh - dt / 1.4);
       moves = true;
     }
+  }
+  if (calm) {
+    world.waves = [];
+    for (const body of world.bodies) body.wave = 0;
+  } else if (stepWaves(world, dt)) moves = true;
+  if (isMergeDone && !world.bodies.some(({ merge }) => merge !== undefined)) world.returns = MERGE.stay;
+  if (world.returns > 0) {
+    world.returns -= dt;
+    moves = true;
+    if (world.returns <= 0 && !dragged && isOnFace(world)) faceWorld(world);
   }
   if (hit > 260) world.dipSpeed += Math.min(90, hit * 0.07);
   if (world.dip !== 0 || world.dipSpeed !== 0) {

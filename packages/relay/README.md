@@ -12,23 +12,25 @@ are the ones of the webhook. The access filter below decides who gets these fiel
 
 ## What it does
 
-| Route                | Who calls it | What it does                                                                                                        |
-| -------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------- |
-| `GET /`              | `boo`        | Gives the client id of the App and its install URL.                                                                 |
-| `POST /webhooks`     | GitHub       | Checks the signature, keeps the fields that the watch needs, and sends them to the streams.                         |
-| `POST /sessions`     | `boo`        | Takes the user token of the App from the device flow, checks that it belongs to the App, and gives a session token. |
-| `DELETE /sessions`   | `boo`        | Deletes the session.                                                                                                |
-| `GET /installations` | `boo`        | The installations of the App that the user can read. `canMerge`: the installation accepted the write permissions.   |
-| `GET /events`        | `boo`        | The stream of the changes in the repositories that the user can read through the App.                               |
-| `GET /state`         | `boo`, app   | The reports of the user, with the keys of `boo --json`, plus `cursor` and `at`.                                     |
-| `GET /state/events`  | `boo`, app   | The stream of the changes of these reports, in the vocabulary of `boo --watch --events`, `id` = the cursor.         |
-| `GET /settings`      | `boo`, app   | The watch config of the user: `{ "org", "settings" }`. With no config, the defaults.                                |
-| `PUT /settings`      | `boo`, app   | Replaces the watch config of the user (the last write wins), and reads its list of pull requests again.             |
-| `POST /devices`      | app          | Records the Expo push token of the phone of the session: `{ "token": "ExponentPushToken[…]" }`.                     |
-| `DELETE /devices`    | app          | Deletes the push token of the session: the phone gets no more push notifications.                                   |
-| `GET /pull`          | app          | What to read before a merge. See [Read from the phone](#read-from-the-phone).                                       |
-| `POST /merge`        | app          | Merges a pull request with the token of the user. See [Merge from the phone](#merge-from-the-phone).                |
-| `GET /healthz`       | the host     | `{ "ok": true, "streams": <count> }`.                                                                               |
+| Route                | Who calls it | What it does                                                                                                                                     |
+| -------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /`              | `boo`        | Gives the client id of the App and its install URL.                                                                                              |
+| `POST /webhooks`     | GitHub       | Checks the signature, keeps the fields that the watch needs, and sends them to the streams.                                                      |
+| `POST /sessions`     | `boo`        | Takes the user token of the App from the device flow, checks that it belongs to the App, and gives a session token.                              |
+| `DELETE /sessions`   | `boo`        | Deletes the session.                                                                                                                             |
+| `GET /installations` | `boo`        | The installations of the App that the user can read. `canMerge`, `canRerun`, `canAsk`: the installation accepted the permissions of this action. |
+| `GET /events`        | `boo`        | The stream of the changes in the repositories that the user can read through the App.                                                            |
+| `GET /state`         | `boo`, app   | The reports of the user, with the keys of `boo --json`, plus `cursor` and `at`.                                                                  |
+| `GET /state/events`  | `boo`, app   | The stream of the changes of these reports, in the vocabulary of `boo --watch --events`, `id` = the cursor.                                      |
+| `GET /settings`      | `boo`, app   | The watch config of the user: `{ "org", "settings" }`. With no config, the defaults.                                                             |
+| `PUT /settings`      | `boo`, app   | Replaces the watch config of the user (the last write wins), and reads its list of pull requests again.                                          |
+| `POST /devices`      | app          | Records the Expo push token of the phone of the session: `{ "token": "ExponentPushToken[…]" }`.                                                  |
+| `DELETE /devices`    | app          | Deletes the push token of the session: the phone gets no more push notifications.                                                                |
+| `GET /pull`          | app          | What to read before a merge. See [Read from the phone](#read-from-the-phone).                                                                    |
+| `POST /merge`        | app          | Merges a pull request with the token of the user. See [Merge from the phone](#merge-from-the-phone).                                             |
+| `POST /rerun`        | app          | Runs the failed jobs of a pull request again. See [Act from the phone](#act-from-the-phone).                                                     |
+| `POST /ask`          | app          | Asks a reviewer for a new pass. See [Act from the phone](#act-from-the-phone).                                                                   |
+| `GET /healthz`       | the host     | `{ "ok": true, "streams": <count> }`.                                                                                                            |
 
 A stream gets a change only for a repository that its user can read through the installations of the
 App. The relay reads that list with the token of the user, keeps it for 30 minutes, and reads it again
@@ -216,6 +218,29 @@ GitHub refuses the merge.
 - After a merge, the relay reads the pull request again at once: the list and the push notifications
   do not wait for the webhook.
 
+## Act from the phone
+
+`POST /rerun` takes `{ "repo", "number", "sha" }`. `POST /ask` takes the same keys and `"reviewer"`, a login of
+the `reviewers` of the report. `sha` is the head commit that the person saw.
+
+- **What the phone cannot choose.** The relay finds the workflow runs in its own read of the head commit, and
+  writes the text of the comment itself. So a stolen session cannot run another workflow, or post free text.
+- **The rights.** Before each action, the relay reads on GitHub, with the token of the user, if this user can
+  push to the repository, and the head of the pull request. If GitHub does not answer, nothing runs. Then the
+  action uses the same token: GitHub records the user as its author.
+- **`/rerun`** runs the failed jobs of each failed workflow run again, and the jobs that depend on them. A check
+  that is not a job of GitHub Actions cannot run again. 202 `{ "jobs", "refused" }`: the names of the failed jobs
+  that start, and the words of GitHub if it refused a part of them.
+- **`/ask`** posts the command of the bot (`@kento-review review`), or makes the review request of GitHub for
+  Copilot and for a person. A bot of `customBots` gets `@<its login> review`, and only if its `mention` is its
+  login. 202 `{ "reviewer", "how" }`.
+- **`GET /state`** gives `ask` on each reviewer: `can` says if the relay can ask it now, and `last` gives the last
+  ask by comment and its outcome. A bot that reviewed the head commit has `can: false`.
+- **The refusals** have a `code`: `bad-request` (400), `no-right` (403, the user cannot write), `no-write` (403,
+  the App has no permission), `no-pull` and `no-reviewer` (404), `moved`, `nothing`, `too-soon`,
+  `unknown-reviewer` and `refused` (409, `error` has the words of GitHub), `github` (502). A 404 with no code is a
+  relay with no such route.
+
 ## Limits
 
 - The relay keeps the last 10 000 events in memory, and at most 64 MB of them: an event carries the
@@ -242,14 +267,16 @@ GitHub App**.
 - **Repository permissions**:
   - **Read and write**: Pull requests, Contents. The merge from the phone needs them: GitHub merges
     with Pull requests write, and deletes the branch with Contents write. With read-only, the relay
-    works, but `POST /merge` answers 403 `no-write`.
-  - **Read-only**: Issues, Checks, Commit statuses, Actions, Metadata.
+    works, but `POST /merge` answers 403 `no-write`. `POST /ask` needs Pull requests write.
+  - **Read-only**: Issues, Checks, Commit statuses, Actions, Metadata. `POST /rerun` needs Actions
+    **write**, which also lets the App start, stop, turn off and delete workflow runs. Without it,
+    `/rerun` answers 403 `no-write`, and the rest works.
 
   GitHub refuses the `issue_comment` event without Issues: the comments of a pull request come
   through it. The read of a pull request needs Contents: the head commit (its checks and its time),
   the commit of each review and the commit of the base branch are git objects, and with no Contents
-  GitHub answers « Resource not accessible by integration ». The relay writes nothing but a merge and
-  the delete of its branch: `boo` still posts with your `gh` token.
+  GitHub answers « Resource not accessible by integration ». The relay writes nothing but a merge, the
+  delete of its branch and the two [actions of the phone](#act-from-the-phone): `boo` still posts with your `gh` token.
 
 - After a change of the permissions, an owner accepts the update on each installation. Then restart
   the relay: an installation token keeps the permissions of its creation for one hour. The user tokens

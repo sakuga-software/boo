@@ -12,9 +12,11 @@ export interface Part {
   middle: readonly [x: number, y: number, z: number];
   alpha: number;
   light: number;
+  /** The light of a merge that goes through the piece, from 0 to 1. */
+  wave: number;
 }
 
-export const REST: Part = { drop: 0, push: [0, 0, 0], scale: 1, middle: [0, 0, 0], alpha: 1, light: 0 };
+export const REST: Part = { drop: 0, push: [0, 0, 0], scale: 1, middle: [0, 0, 0], alpha: 1, light: 0, wave: 0 };
 
 interface Slot {
   batch: Batch;
@@ -30,6 +32,7 @@ const isSame = (a: Part, b: Part): boolean =>
     a.push[2] === b.push[2] &&
     a.alpha === b.alpha &&
     a.light === b.light &&
+    a.wave === b.wave &&
     // The middle counts only for a piece that changes its size.
     a.scale === 1 &&
     b.scale === 1);
@@ -130,6 +133,7 @@ export class Pool {
       program.number('uDrop', now.drop);
       program.number('uAlpha', now.alpha);
       program.number('uLight', now.light);
+      program.number('uWave', now.wave);
       gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, from * 4);
     };
     for (const [id, { batch, firstIndex }] of this.slots) {
@@ -145,5 +149,12 @@ export class Pool {
       count = batch.count;
     }
     flush();
+  }
+
+  dispose(): void {
+    const { gl } = this;
+    gl.deleteVertexArray(this.array);
+    gl.deleteBuffer(this.vertexBuffer);
+    gl.deleteBuffer(this.indexBuffer);
   }
 }

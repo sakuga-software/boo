@@ -7,7 +7,8 @@ import { beam, posts, sheet } from '../engine/facade';
 import type { BaseLook, Craft, TopJob, WallJob } from '../engine/house';
 import { MODE } from '../engine/mode';
 import { LAYER, mix, mul, Pen, type P3 } from '../engine/pen';
-import { edges, lamp, rail, scaffold, stilts, window, worksite, type SiteColors } from '../engine/props';
+import { curvedBracket } from '../engine/brackets';
+import { edges, lamp, rail, unfinished, window, worksite, type SiteColors } from '../engine/props';
 import { normalOf, onFace, picture, slab, type SignLook } from '../engine/walls';
 import { atlas, BONE, CANDLE, GLOW, INK, IRON, SLATE, TINT, WISP, type HauntedPen, type Sprite } from './look';
 import { crookedChimney, hat, mansard } from './roofs';
@@ -46,8 +47,8 @@ const SIGNS: Record<'needs' | 'ready', SignLook> = {
   needs: { ...SIGN, frame: hex('#5E0F18'), ink: hex('#C4160F'), light: [1, 0.24, 0.16] },
   ready: { ...SIGN, frame: hex('#1E4A22'), ink: hex('#17681C'), light: [0.5, 1, 0.35] },
 };
-/** A draft is a skeleton: its scaffold is of bones, and its cloths are shrouds. */
-const SITE: SiteColors = { post: BONE, floor: mul(BONE, 0.62), cloth: [0.9, 0.9, 0.84] };
+/** A draft is a skeleton: its frames are bones, and its cloths are shrouds. */
+const SITE: SiteColors = { post: BONE, floor: mul(BONE, 0.62), hole: mul(INK, 0.5), cloth: [0.9, 0.9, 0.84] };
 
 interface Look extends BaseLook {
   style: Style;
@@ -91,10 +92,9 @@ export const craft: Craft<Sprite, Look> = {
     else if (noise(body.seed, job.order, 55) < 0.6) web(job);
   },
   opening,
-  scaffold: ({ pen, face, phase, left, right, body, order }) =>
-    scaffold(pen, face, { phase, hasCloth: noise(body.seed, order, 64) < 0.6, left, right }, SITE),
+  site: (job) => unfinished(job, SITE, 0.2),
   worksite: (pen, tops, seed) => worksite(pen, tops, seed, SITE),
-  stilts: (pen, cells, around) => stilts(pen, cells, around, mix(INK, SLATE, 0.5)),
+  bracket: (pen, face) => curvedBracket(pen, face, { color: mix(INK, SLATE, 0.5), thick: 0.07, scroll: true }),
 };
 
 /** What flows from a ledge. Its color is the one of the state. */

@@ -6,7 +6,8 @@ import { beam, posts, sheet, skirt } from '../engine/facade';
 import type { BaseLook, Craft, TopJob, WallJob } from '../engine/house';
 import { MODE } from '../engine/mode';
 import { LAYER, mix, mul, Pen, WHITE, type P3 } from '../engine/pen';
-import { banner, edges, flag, lamp, scaffold, stilts, window, worksite, type SiteColors } from '../engine/props';
+import { curvedBracket, steppedBracket } from '../engine/brackets';
+import { banner, edges, flag, lamp, unfinished, window, worksite, type SiteColors } from '../engine/props';
 import { cone, drum, gable, plate } from '../engine/roofs';
 import { normalOf, onFace, slab, type SignLook } from '../engine/walls';
 import { atlas, CLAY, FIRE, GOLD, IRON, LIMESTONE, OAK, RAW_OAK, TINT, type MedievalPen, type Sprite } from './look';
@@ -45,7 +46,7 @@ const SIGNS: Record<'needs' | 'ready', SignLook> = {
   needs: { ...SIGN, frame: hex('#94261A'), ink: hex('#C4200F'), light: [1, 0.42, 0.25] },
   ready: { ...SIGN, frame: hex('#3A6A2E'), ink: hex('#1F6B22'), light: [0.7, 1, 0.5] },
 };
-const SITE: SiteColors = { post: RAW_OAK, floor: hex('#A07C50'), cloth: [0.92, 0.88, 0.78] };
+const SITE: SiteColors = { post: RAW_OAK, floor: hex('#A07C50'), hole: hex('#3B2B20'), cloth: [0.92, 0.88, 0.78] };
 
 interface Look extends BaseLook {
   style: Style;
@@ -63,7 +64,7 @@ function lookOf({ seed, kind, pace, family }: Body): Look {
     plaster: mix(mul(tint, 1.1), WHITE, 0.14),
     boards: mul(tint, 0.9),
     tile: mix(mul(tint, 0.94), CLAY, isDraft ? 0.4 : 0.1),
-    wood: isDraft ? RAW_OAK : OAK,
+    wood: isDraft ? mul(RAW_OAK, 1.35) : OAK,
     style: isDraft ? 'boards' : pick(STYLES[family], seed, 61),
     isDraft,
     isLit: kind !== 'merged' && pace !== 'slow',
@@ -100,10 +101,12 @@ export const craft: Craft<Sprite, Look> = {
       });
   },
   opening,
-  scaffold: ({ pen, face, phase, left, right, body, order }) =>
-    scaffold(pen, face, { phase, hasCloth: noise(body.seed, order, 64) < 0.35, left, right }, SITE),
+  site: (job) => unfinished(job, SITE),
   worksite: (pen, tops, seed) => worksite(pen, tops, seed, SITE),
-  stilts: (pen, cells, around, { wood }) => stilts(pen, cells, around, wood),
+  bracket: (pen, face, { style, plaster, wood }) =>
+    style === 'stone'
+      ? steppedBracket(pen, face, { color: mul(plaster, 0.9), wide: 0.2, steps: 3, layer: LAYER.plaster })
+      : curvedBracket(pen, face, { color: wood, thick: 0.1 }),
 };
 
 function surface(job: Omit<Job, 'hasEave' | 'isFront'>): void {
@@ -118,13 +121,9 @@ function surface(job: Omit<Job, 'hasEave' | 'isFront'>): void {
       beam(job, [0, 0.1], { out: 0.03, color: mul(look.plaster, 0.84), sides: 't', layer: LAYER.lattice });
     return;
   }
-  sheet(
-    job,
-    [0, 1],
-    style === 'boards' ? look.boards : look.plaster,
-    style === 'boards' ? LAYER.boards : LAYER.plaster,
-    0.55,
-  );
+  // A draft has walls with no paint yet: brown boards would look like a finished house.
+  const hasBoards = style === 'boards' && !look.isDraft;
+  sheet(job, [0, 1], hasBoards ? look.boards : look.plaster, hasBoards ? LAYER.boards : LAYER.plaster, 0.55);
   posts(job, { wide: 0.09, own: 0.04, out: 0.01, color: wood });
   beam(job, [0, 0.07], { out: 0.02, color: wood, sides: 't' });
   beam(job, [0.92, 1], { out: 0.03, color: wood, sides: 'b' });

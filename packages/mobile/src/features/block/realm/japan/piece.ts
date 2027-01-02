@@ -1,12 +1,13 @@
 import { pick } from '../../world/city';
-import { keyOf, noise, type Cell, type Family } from '../../world/shape';
+import { noise, type Cell, type Family } from '../../world/shape';
 import { hex, mergedTone, type Color } from '../../skins';
 import type { Face } from '../../world/mark';
 import type { Body, Kind } from '../../world/world';
 import type { BaseLook, Craft, WallJob } from '../engine/house';
 import { corners, LAYER, mix, mul, Pen, WHITE } from '../engine/pen';
 import { normalOf, onFace, openness, picture, rightOf, slab, WALL, type SignLook } from '../engine/walls';
-import { banner, lamp, scaffold, stilts, worksite, type SiteColors } from '../engine/props';
+import { steppedBracket } from '../engine/brackets';
+import { banner, lamp, unfinished, worksite, type SiteColors } from '../engine/props';
 import { balcony, noren, terrace } from './details';
 import {
   atlas,
@@ -98,7 +99,7 @@ function lookOf({ seed, kind, pace, family }: Body): Look {
   };
 }
 
-const SITE: SiteColors = { post: BAMBOO, floor: hex('#A98A5C'), cloth: [0.8, 0.78, 0.74] };
+const SITE: SiteColors = { post: BAMBOO, floor: hex('#A98A5C'), hole: hex('#3A2C26'), cloth: [0.8, 0.78, 0.74] };
 
 /** A lamp under a roof. It is red only for a piece that needs the person. */
 function lantern(pen: JapanPen, face: Face, right: number, kind: Kind, phase: number, isLit: boolean): void {
@@ -128,10 +129,10 @@ export const craftOf = (leaves: Leaves): Craft<Sprite, Look> => ({
   surface,
   eave: ({ pen, face, left, right, look }) => eave(pen, face, left, right, look.tile, look.wood),
   opening,
-  scaffold: ({ pen, face, phase, left, right, body }) =>
-    scaffold(pen, face, { phase, hasCloth: noise(body.seed, keyOf(...face.cell), 64) < 0.4, left, right }, SITE),
+  site: (job) => unfinished(job, SITE),
   worksite: (pen, tops, seed) => worksite(pen, tops, seed, SITE),
-  stilts: (pen, cells, around, { wood }) => stilts(pen, cells, around, mix(wood, [0.5, 0.36, 0.26], 0.35)),
+  bracket: (pen, face, { wood }) =>
+    steppedBracket(pen, face, { color: mix(wood, [0.5, 0.36, 0.26], 0.35), wide: 0.13, steps: 3 }),
 });
 
 /** The wall itself, with its frame of posts and beams. */

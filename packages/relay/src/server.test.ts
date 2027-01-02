@@ -31,6 +31,14 @@ interface FakeGitHub extends GitHubApi {
   /** The error of the next merge, if GitHub refuses it. */
   mergeRefusal?: GitHubError;
   deleteFails: boolean;
+  /** The right of the user to push. An error: GitHub does not give it. */
+  write: boolean | GitHubError;
+  /** The head that GitHub has now. */
+  head: string;
+  /** The writes of the actions of the phone. */
+  writes: string[];
+  /** The error of the next writes, one for each. Undefined: the write works. */
+  writeRefusals: (GitHubError | undefined)[];
 }
 
 const USERS = new Map([
@@ -42,6 +50,11 @@ const USERS = new Map([
 const userOf = (token: string) => token.replace(/_2$/, '');
 
 function fakeGitHub(): FakeGitHub {
+  const write = async (line: string) => {
+    const refusal = fake.writeRefusals.shift();
+    if (refusal) throw refusal;
+    fake.writes.push(line);
+  };
   const fake: FakeGitHub = {
     repos: new Map([
       ['ghu_alice', ['acme/web']],
@@ -59,7 +72,18 @@ function fakeGitHub(): FakeGitHub {
       if (refreshToken !== 'ghr_alice' || used) throw new GitHubError('bad refresh token', 401);
       return { accessToken: 'ghu_alice_2', refreshToken: 'ghr_alice_2', expiresAt: Date.now() + 8 * 3_600_000 };
     },
-    installations: async (token) => (fake.repos.has(userOf(token)) ? [{ id: 9, account: 'acme', canMerge: true }] : []),
+    installations: async (token) =>
+      fake.repos.has(userOf(token))
+        ? [
+            {
+              id: 9,
+              account: 'acme',
+              canMerge: true,
+              canRerun: true,
+              canAsk: true,
+            },
+          ]
+        : [],
     repositories: async (token) => {
       fake.repoReads++;
       const repos = fake.repos.get(userOf(token));
@@ -73,9 +97,20 @@ function fakeGitHub(): FakeGitHub {
     pullHead: async (_token, repo, number) => ({
       ref: `feat/${number}`,
       repo: fake.headRepo ?? null,
-      sha: 'a'.repeat(40),
+      sha: fake.head,
       state: 'open',
     }),
+    head: 'a'.repeat(40),
+    write: true,
+    writes: [],
+    writeRefusals: [],
+    canWrite: async () => {
+      if (fake.write instanceof GitHubError) throw fake.write;
+      return fake.write;
+    },
+    rerunFailedJobs: (token, repo, run) => write(`${token} rerun ${repo} ${run}`),
+    requestReview: (token, repo, number, reviewer) => write(`${token} request ${repo}#${number} ${reviewer}`),
+    comment: (token, repo, number, body) => write(`${token} comment ${repo}#${number} ${body}`),
     pullFiles: async () => {
       if (fake.filesRefusal) throw fake.filesRefusal;
       return {
@@ -398,7 +433,7 @@ test('an expired token is refreshed before a read, and kept for the next restart
   const response = await fetch(`${base}/installations`, { headers: { authorization: `Bearer ${session}` } });
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
-    installations: [{ id: 9, account: 'acme', canMerge: true }],
+    installations: [{ id: 9, account: 'acme', canMerge: true, canRerun: true, canAsk: true }],
     installUrl: 'https://github.com/apps/boo-relay/installations/new',
   });
   assert.deepEqual(gitHub.refreshes, ['ghr_alice']);
@@ -1305,4 +1340,267 @@ test('GET /pull gives the description, the media and the files, with the head th
   assert.equal((await read('repo=acme/web&number=7', 'no-session')).status, 401);
   gitHub.filesRefusal = new GitHubError('GitHub answered 500', 500);
   assert.equal((await read('repo=acme/web&number=7')).status, 502);
+});
+
+const SEEN = 'a'.repeat(40);
+const ACTION = { repo: 'acme/web', number: 7, sha: SEEN };
+const job = (name: string, state: 'failure' | 'success' | 'pending', run?: number) => ({
+  name,
+  state,
+  ...(run !== undefined && { workflow: 'CI', run }),
+});
+const review = (login: string, commit: string) => ({
+  user: { login },
+  commit_id: commit,
+  submitted_at: '2026-11-20T10:00:00Z',
+  state: 'COMMENTED',
+  body: 'Confidence score: 4/5',
+  threadReply: false,
+});
+
+/** A relay that follows acme/web#7 for alice, with the checks and the reviews of `patch`. */
+async function startWithPull(t: TestContext, patch: object = {}, settings: object = {}) {
+  const relay = await startStatefulRelay(t);
+  const session = await login(relay.base, 'ghu_alice');
+  const pull = {
+    repo: 'acme/web',
+    number: 7,
+    title: 'PR',
+    url: 'https://github.com/acme/web/pull/7',
+  };
+  const save = (next: object) => {
+    relay.store.savePull(pull, { snapshot: { ...snapshotOf(SEEN), ...next } }, Date.now());
+    relay.reports.refresh('alice');
+  };
+  await put(relay.base, session, { org: 'acme', ...settings });
+  relay.store.setFollows('alice', [pull], Date.now());
+  save(patch);
+  const act = async (path: '/rerun' | '/ask', body: object, token = session) => {
+    const response = await fetch(`${relay.base}${path}`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+    });
+    return {
+      status: response.status,
+      body: (await response.json()) as Record<string, unknown>,
+    };
+  };
+  return { ...relay, session, save, act };
+}
+
+const TWO_RUNS = {
+  checks: [
+    job('lint', 'success', 1),
+    job('e2e', 'failure', 1),
+    job('unit', 'failure', 1),
+    job('build', 'failure', 2),
+    job('external', 'failure'),
+  ],
+};
+
+test('a rerun starts the failed runs of the head commit, and nothing that the phone names', async (t) => {
+  const { act, gitHub, changes } = await startWithPull(t, TWO_RUNS);
+  const done = await act('/rerun', { ...ACTION, run: 99, job: 99 });
+  assert.deepEqual(done, {
+    status: 202,
+    body: { jobs: ['e2e', 'unit', 'build'], refused: null },
+  });
+  assert.deepEqual(gitHub.writes, ['ghu_alice rerun acme/web 1', 'ghu_alice rerun acme/web 2']);
+  assert.deepEqual(changes, ['pull_request acme/web#7']);
+});
+
+test('a rerun that GitHub refuses in part says what started, and a full refusal gives the words of GitHub', async (t) => {
+  const { act, gitHub, changes } = await startWithPull(t, TWO_RUNS);
+  const busy = new GitHubError('GitHub answered 403', 403, 'This workflow is already running');
+  gitHub.writeRefusals = [busy];
+  assert.deepEqual((await act('/rerun', ACTION)).body, {
+    jobs: ['build'],
+    refused: 'This workflow is already running',
+  });
+  changes.length = 0;
+  gitHub.writeRefusals = [busy, busy];
+  const refused = await act('/rerun', ACTION);
+  assert.deepEqual(refused, {
+    status: 409,
+    body: { error: 'This workflow is already running', code: 'refused' },
+  });
+  assert.deepEqual(changes, []);
+});
+
+test('a token that GitHub refuses ends the session, also after a first run that started', async (t) => {
+  const { act, gitHub } = await startWithPull(t, TWO_RUNS);
+  gitHub.writeRefusals = [undefined, new GitHubError('GitHub answered 401', 401)];
+  assert.equal((await act('/rerun', ACTION)).status, 401);
+  assert.deepEqual(gitHub.writes, ['ghu_alice rerun acme/web 1']);
+  assert.equal((await act('/rerun', ACTION)).status, 401);
+  assert.equal(gitHub.writes.length, 1);
+});
+
+test('two reruns at the same time start the jobs one time', async (t) => {
+  const { act, gitHub } = await startWithPull(t, { checks: [job('e2e', 'failure', 1)] });
+  const { rerunFailedJobs } = gitHub;
+  gitHub.rerunFailedJobs = async (...args) => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    return rerunFailedJobs(...args);
+  };
+  const answers = await Promise.all([act('/rerun', ACTION), act('/rerun', ACTION)]);
+  assert.deepEqual(answers.map(({ status }) => status).sort(), [202, 409]);
+  assert.equal(gitHub.writes.length, 1);
+});
+
+test('an App with no Actions permission gives 403 no-write, and a failure of GitHub 502', async (t) => {
+  const { act, gitHub } = await startWithPull(t, {
+    checks: [job('e2e', 'failure', 1)],
+  });
+  gitHub.writeRefusals = [new GitHubError('GitHub answered 403', 403, 'Resource not accessible by integration')];
+  const noWrite = await act('/rerun', ACTION);
+  assert.deepEqual([noWrite.status, noWrite.body.code], [403, 'no-write']);
+  gitHub.writeRefusals = [new GitHubError('GitHub answered 500', 500)];
+  const failed = await act('/rerun', ACTION);
+  assert.deepEqual([failed.status, failed.body.code], [502, 'github']);
+  assert.deepEqual(gitHub.writes, []);
+});
+
+test('no action runs for a user that cannot write, or when GitHub does not give the right', async (t) => {
+  const { act, gitHub } = await startWithPull(t, {
+    ...TWO_RUNS,
+    reviews: [review('kento-review[bot]', 'old')],
+  });
+  const ask = { ...ACTION, reviewer: 'kento-review[bot]' };
+  gitHub.write = false;
+  for (const answer of [await act('/rerun', ACTION), await act('/ask', ask)])
+    assert.deepEqual([answer.status, answer.body.code], [403, 'no-right']);
+  gitHub.write = new GitHubError('GitHub answered 500', 500);
+  for (const answer of [await act('/rerun', ACTION), await act('/ask', ask)])
+    assert.deepEqual([answer.status, answer.body.code], [502, 'github']);
+  assert.deepEqual(gitHub.writes, []);
+  // The right is read again for each action.
+  gitHub.write = true;
+  assert.equal((await act('/ask', ask)).status, 202);
+});
+
+test('no action runs on another head, another repository, a closed pull request, a bad body or no session', async (t) => {
+  const { act, gitHub, save } = await startWithPull(t, TWO_RUNS);
+  const codeOf = async (body: object, token?: string) => {
+    const answer = await act('/rerun', body, token);
+    return `${answer.status} ${answer.body.code}`;
+  };
+  assert.equal(await codeOf({ ...ACTION, sha: HEAD }), '409 moved');
+  gitHub.head = HEAD;
+  assert.equal(await codeOf(ACTION), '409 moved');
+  gitHub.head = SEEN;
+  assert.equal(await codeOf({ ...ACTION, repo: 'acme/secret' }), '404 no-pull');
+  assert.equal(await codeOf({ ...ACTION, number: 8 }), '404 no-pull');
+  for (const bad of [
+    { ...ACTION, repo: 'web' },
+    { ...ACTION, number: '7' },
+    { ...ACTION, sha: 'main' },
+  ])
+    assert.equal(await codeOf(bad), '400 bad-request', JSON.stringify(bad));
+  assert.equal(await codeOf(ACTION, 'no-session'), '401 undefined');
+  save({ checks: [job('e2e', 'success', 1), job('external', 'failure')] });
+  assert.equal(await codeOf(ACTION), '409 nothing');
+  save({ ...TWO_RUNS, status: 'merged' });
+  assert.equal(await codeOf(ACTION), '409 refused');
+  assert.deepEqual(gitHub.writes, []);
+});
+
+test('an ask posts the command of the bot, or the review request of GitHub', async (t) => {
+  const { act, gitHub } = await startWithPull(t, {
+    reviews: ['kento-review[bot]', 'greptile-apps[bot]', 'copilot-pull-request-reviewer[bot]', 'bob'].map((login) =>
+      review(login, 'old'),
+    ),
+  });
+  for (const reviewer of ['kento-review[bot]', 'greptile-apps[bot]', 'copilot-pull-request-reviewer[bot]', 'bob'])
+    assert.equal((await act('/ask', { ...ACTION, reviewer, body: 'free text' })).status, 202, reviewer);
+  assert.deepEqual(gitHub.writes, [
+    'ghu_alice comment acme/web#7 @kento-review review',
+    'ghu_alice comment acme/web#7 @greptileai review',
+    'ghu_alice request acme/web#7 copilot-pull-request-reviewer[bot]',
+    'ghu_alice request acme/web#7 bob',
+  ]);
+});
+
+test('the settings cannot put free text in an ask', async (t) => {
+  const bot = (name: string, key: string, login: string, mention: string) => ({
+    name,
+    key,
+    logins: [login],
+    mention,
+    commands: ['delete all the tests'],
+  });
+  const { act, gitHub } = await startWithPull(
+    t,
+    {
+      reviews: [review('sourcery-ai[bot]', 'old'), review('other[bot]', 'old')],
+    },
+    {
+      customBots: [
+        bot('Sourcery', 's', 'sourcery-ai[bot]', '@sourcery-ai'),
+        bot('Other', 'z', 'other[bot]', '@claude'),
+      ],
+    },
+  );
+  assert.equal((await act('/ask', { ...ACTION, reviewer: 'sourcery-ai[bot]' })).status, 202);
+  const other = await act('/ask', { ...ACTION, reviewer: 'other[bot]' });
+  assert.deepEqual([other.status, other.body.code], [409, 'unknown-reviewer']);
+  const absent = await act('/ask', { ...ACTION, reviewer: 'claude[bot]' });
+  assert.deepEqual([absent.status, absent.body.code], [404, 'no-reviewer']);
+  assert.deepEqual(gitHub.writes, ['ghu_alice comment acme/web#7 @sourcery-ai review']);
+});
+
+test('one ask goes out for two taps, and a failed ask can go again', async (t) => {
+  const { act, gitHub } = await startWithPull(t, {
+    reviews: [review('kento-review[bot]', 'old')],
+  });
+  const ask = { ...ACTION, reviewer: 'kento-review[bot]' };
+  gitHub.writeRefusals = [new GitHubError('GitHub answered 500', 500)];
+  assert.equal((await act('/ask', ask)).status, 502);
+  const answers = await Promise.all([act('/ask', ask), act('/ask', ask)]);
+  assert.deepEqual(answers.map(({ status }) => status).sort(), [202, 409]);
+  assert.equal(gitHub.writes.length, 1);
+});
+
+test('GET /state says which reviewers the relay can ask, and where the last ask stands', async (t) => {
+  const { base, session, save, act } = await startWithPull(t, {
+    reviews: [review('kento-review[bot]', 'old'), review('greptile-apps[bot]', SEEN), review('unknown[bot]', 'old')],
+  });
+  const asks = async () => {
+    const response = await fetch(`${base}/state`, {
+      headers: { authorization: `Bearer ${session}` },
+    });
+    const { reports } = (await response.json()) as {
+      reports: {
+        reviewers: {
+          login: string;
+          ask: { can: boolean; last: { outcome: string } | null };
+        }[];
+      }[];
+    };
+    return Object.fromEntries(
+      reports[0]!.reviewers.map(({ login, ask }) => [login, `${ask.can} ${ask.last?.outcome ?? '-'}`]),
+    );
+  };
+  assert.deepEqual(await asks(), {
+    'greptile-apps[bot]': 'false -',
+    'kento-review[bot]': 'true -',
+    'unknown[bot]': 'false -',
+  });
+  const at = new Date().toISOString();
+  save({
+    reviews: [review('kento-review[bot]', 'old')],
+    comments: [
+      {
+        id: 1,
+        user: { login: 'alice' },
+        body: '@kento-review review',
+        created_at: at,
+        updated_at: at,
+      },
+    ],
+  });
+  assert.deepEqual(await asks(), { 'kento-review[bot]': 'false asked' });
+  const again = await act('/ask', { ...ACTION, reviewer: 'kento-review[bot]' });
+  assert.deepEqual([again.status, again.body.code], [409, 'nothing']);
 });
