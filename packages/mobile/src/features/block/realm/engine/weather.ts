@@ -50,10 +50,10 @@ export function moodAt(day: Day, hour: number): Mood {
   };
 }
 
-/** The sun goes down before the moon comes: nothing crosses the sky. */
+/** The sun goes down before the moon comes. When it is high, it leaves by the side: the title of the app is over it. */
 function discOf(a: Mood, b: Mood, part: number): Pick<Mood, 'at' | 'size' | 'disc'> {
   const { at, size, disc } = part > 0.5 ? b : a;
   if (a.at.join() === b.at.join()) return { at, size, disc };
   const away = 1 - Math.abs(part * 2 - 1);
-  return { at: [at[0], at[1] + away * (at[1] > 0.4 ? 0.5 : -0.55)], size, disc };
+  return { at: at[1] > 0.4 ? [at[0], at[1] + away * 0.5] : [at[0] + away * 0.5, at[1]], size, disc };
 }

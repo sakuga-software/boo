@@ -1,23 +1,26 @@
 import type { PullRequestReport } from '@sakuga-software/boo-core/report';
-import { useIsFocused, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Pressable,
   RefreshControl,
+  type ScrollView,
   StyleSheet,
   useWindowDimensions,
   View,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { ListView } from '@/features/pulls/list/list';
 import { CiRow } from '@/features/pulls/jobs/ci-row';
 import { PullsFrame } from '@/features/pulls/list/pulls-frame';
 import { Ghost } from '@/ui/ghost';
 import { PullRow } from '@/features/pulls/list/pull-row';
 import { usePullsContext } from '@/features/pulls/state/pulls-context';
+import { SHEET_HEIGHT } from '@/features/pulls/detail/sheet';
 import { triage } from '@/features/pulls/list/triage';
 import { reportKey, routeOf } from '@/features/pulls/view';
 import { Icon } from '@/ui/icon';
@@ -33,6 +36,7 @@ import { realmOf } from '../realm/files';
 import { useAway } from './use-away';
 import { useMemory } from './use-memory';
 import { useMerged } from './use-merged';
+import { useOpened } from './use-opened';
 import { useSkin } from './use-skin';
 import type { Skin } from '../skins';
 import { itemsOf } from '../world/world';
@@ -56,15 +60,23 @@ const pieces = (count: number, one: string, more: string) => `${count} ${count =
 export function BlockHome() {
   const { skin, next } = useSkin();
   const [isAway, setIsAway] = useState(false);
-  const isFocused = useIsFocused();
-  let sky: 'none' | 'behind' | 'away' = 'none';
+  const opened = useOpened();
+  let sky: 'page' | 'behind' | 'away' = 'page';
   if (realmOf(skin)) sky = isAway ? 'away' : 'behind';
   return (
-    <PullsFrame sky={sky}>
+    <PullsFrame sky={sky} hidesHeader={opened.key !== undefined}>
       {(view, top) => (
         <>
-          {sky === 'behind' && isFocused ? <StatusBar style="light" /> : null}
-          <Block view={view} top={top} skin={skin} onSkin={next} isSeen={isFocused && !isAway} onAway={setIsAway} />
+          {sky === 'behind' && opened.isSeen ? <StatusBar style="light" /> : null}
+          <Block
+            view={view}
+            top={top}
+            skin={skin}
+            onSkin={next}
+            opened={opened.key}
+            isSeen={opened.isSeen && !isAway}
+            onAway={setIsAway}
+          />
         </>
       )}
     </PullsFrame>
@@ -76,6 +88,7 @@ function Block({
   top,
   skin,
   onSkin,
+  opened,
   isSeen,
   onAway,
 }: {
@@ -84,6 +97,8 @@ function Block({
   top: number;
   skin: Skin;
   onSkin: () => void;
+  /** The pull request in the sheet: the block shows its piece. */
+  opened: string | undefined;
   isSeen: boolean;
   /** The person scrolled the block away, or came back to it. */
   onAway: (isAway: boolean) => void;
@@ -91,9 +106,11 @@ function Block({
   const palette = usePalette();
   const router = useRouter();
   const window = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const { pulls, refresh } = usePullsContext();
   const now = useNow();
   const [held, setHeld] = useState(false);
+  const scroll = useRef<ScrollView>(null);
   const [scrolled] = useState(() => new Animated.Value(0));
   // The title goes away before it is under the header.
   const titleOpacity = scrolled.interpolate({ inputRange: [0, 40], outputRange: [1, 0], extrapolate: 'clamp' });
@@ -137,9 +154,17 @@ function Block({
     { icon: 'merged', color: title.tones.magenta, text: `${mergedOn(merges, today)} merged today` },
   ];
 
-  const show = (report: PullRequestReport) =>
-    router.push({ pathname: '/pull/[owner]/[repo]/[number]', params: routeOf(report) });
-  const openKey = (key: string) => {
+  const show = (report: PullRequestReport) => {
+    scroll.current?.scrollTo({ y: 0 });
+    // The sheet stays open when the person goes from one piece to another.
+    if (opened) router.setParams(routeOf(report));
+    else router.push({ pathname: '/pull/[owner]/[repo]/[number]', params: routeOf(report) });
+  };
+  const openKey = (key: string | undefined) => {
+    if (!key) {
+      if (opened && router.canGoBack()) router.back();
+      return;
+    }
     const report = reports.find((item) => reportKey(item) === key);
     if (report) return show(report);
     // The relay has no more details of a pull request that left its list: its day has the most.
@@ -150,10 +175,12 @@ function Block({
   const on = skin === 'plain' ? palette : PALETTES.dark;
   const chip = skin !== 'plain' && [styles.chip, hasSky && styles.paper];
   const ink = hasSky ? PAPER_INK : undefined;
-  const height = Math.round(
-    hasSky ? Math.max(280, Math.min(500, window.height * 0.52)) : Math.max(240, Math.min(420, window.height * 0.46)),
-  );
-  const inset = hasSky ? top + TITLE : 0;
+  const height = Math.round(Math.max(280, Math.min(500, window.height * 0.52)));
+  const inset = top + TITLE;
+  // The piece is between the top of the screen and the sheet.
+  const focus = opened
+    ? { key: opened, top: insets.top - inset, bottom: window.height * (1 - SHEET_HEIGHT) - inset }
+    : undefined;
   const end = inset + height - top;
   const onScroll = Animated.event([{ nativeEvent: { contentOffset: { y: scrolled } } }], {
     useNativeDriver: true,
@@ -162,6 +189,7 @@ function Block({
 
   return (
     <Animated.ScrollView
+      ref={scroll}
       style={styles.grow}
       scrollEnabled={!held}
       scrollEventThrottle={16}
@@ -178,8 +206,8 @@ function Block({
       }
     >
       <Animated.View
-        pointerEvents={hasSky ? 'none' : 'auto'}
-        style={[styles.head, hasSky && [styles.over, { top, opacity: titleOpacity }]]}
+        pointerEvents="none"
+        style={[styles.head, styles.over, { top, opacity: opened ? 0 : titleOpacity }]}
       >
         <Label weight={700} size={28} color={title.text} style={[styles.headline, shadow]}>
           {headline}
@@ -215,6 +243,7 @@ function Block({
             height={height}
             palette={palette}
             onOpen={openKey}
+            focus={focus}
             onHold={setHeld}
             arrangement={arrangement}
             skin={skin}

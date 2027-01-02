@@ -1,4 +1,4 @@
-import { hex, type Color } from '../../skins';
+import { hex, mergedTone, type Color } from '../../skins';
 import { pick } from '../../world/city';
 import type { Face } from '../../world/mark';
 import { noise, type Family } from '../../world/shape';
@@ -85,7 +85,7 @@ const NEONS: Record<Kind, Color> = {
 function lookOf({ seed, kind, pace, family }: Body): Look {
   const isDraft = kind === 'draft';
   const light = 1 + (noise(seed, 3) - 0.5) * 0.16 + { fast: 0.06, slow: -0.14, none: 0 }[pace ?? 'none'];
-  const tint = mul(TINT[kind], light);
+  const tint = mul(kind === 'merged' ? mergedTone(TINT.merged, seed) : TINT[kind], light);
   return {
     tint,
     panel: mix(mul(tint, 1.04), WHITE, 0.06),
@@ -120,7 +120,7 @@ export const craft: Craft<Sprite, Look> = {
   scaffold: ({ pen, face, phase, left, right, body, order }) =>
     scaffold(pen, face, { phase, hasCloth: noise(body.seed, order, 64) < 0.3, left, right }, SITE),
   worksite: (pen, tops, seed) => worksite(pen, tops, seed, SITE),
-  stilts: (pen, cells, used) => stilts(pen, cells, used, mix(STEEL, PALE_STEEL, 0.35)),
+  stilts: (pen, cells, around) => stilts(pen, cells, around, mix(STEEL, PALE_STEEL, 0.35)),
 };
 
 /** A line of neon across a wall. It is off for a piece where nobody is. */

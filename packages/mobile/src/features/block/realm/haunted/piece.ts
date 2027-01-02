@@ -1,4 +1,4 @@
-import { hex, type Color } from '../../skins';
+import { hex, mergedTone, type Color } from '../../skins';
 import { pick } from '../../world/city';
 import type { Face } from '../../world/mark';
 import { noise, type Family } from '../../world/shape';
@@ -59,7 +59,7 @@ type Top = TopJob<Sprite, Look>;
 function lookOf({ seed, kind, pace, family }: Body): Look {
   const isDraft = kind === 'draft';
   const light = 1 + (noise(seed, 3) - 0.5) * 0.18 + { fast: 0.06, slow: -0.14, none: 0 }[pace ?? 'none'];
-  const tint = mul(TINT[kind], light);
+  const tint = mul(kind === 'merged' ? mergedTone(TINT.merged, seed) : TINT[kind], light);
   return {
     tint,
     boards: mul(tint, 0.8),
@@ -94,7 +94,7 @@ export const craft: Craft<Sprite, Look> = {
   scaffold: ({ pen, face, phase, left, right, body, order }) =>
     scaffold(pen, face, { phase, hasCloth: noise(body.seed, order, 64) < 0.6, left, right }, SITE),
   worksite: (pen, tops, seed) => worksite(pen, tops, seed, SITE),
-  stilts: (pen, cells, used) => stilts(pen, cells, used, mix(INK, SLATE, 0.5)),
+  stilts: (pen, cells, around) => stilts(pen, cells, around, mix(INK, SLATE, 0.5)),
 };
 
 /** What flows from a ledge. Its color is the one of the state. */

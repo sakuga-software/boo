@@ -21,14 +21,18 @@ import { usePullsContext } from '../state/pulls-context';
  * screens with no list. `children` draws the list that the relay gave.
  *
  * `sky`: the list starts with a picture that goes up to the top of the screen, behind the header. `children` gets the
- * height of the header. `away`: the person scrolled the picture away, so the header has a background again.
+ * height of the header. `away`: the person scrolled the picture away, so the header has a background again. `page`: the
+ * same place for the list, with the color of the page.
  */
 export function PullsFrame({
   children,
   sky = 'none',
+  hidesHeader = false,
 }: {
   children: (view: Extract<ListView, { at: Date }>, top: number) => ReactNode;
-  sky?: 'none' | 'behind' | 'away';
+  sky?: 'none' | 'page' | 'behind' | 'away';
+  /** The list shows one thing on all the screen. */
+  hidesHeader?: boolean;
 }) {
   const page = usePalette();
   const router = useRouter();
@@ -117,9 +121,17 @@ export function PullsFrame({
   return (
     <View style={[styles.screen, { backgroundColor: page.background }]}>
       <View
-        pointerEvents="box-none"
+        pointerEvents={hidesHeader ? 'none' : 'box-none'}
+        accessibilityElementsHidden={hidesHeader}
+        importantForAccessibility={hidesHeader ? 'no-hide-descendants' : 'auto'}
         onLayout={({ nativeEvent }) => setTop(nativeEvent.layout.height)}
-        style={isOver && [styles.over, sky === 'away' && { backgroundColor: page.background }]}
+        style={
+          isOver && [
+            styles.over,
+            sky !== 'behind' && { backgroundColor: page.background },
+            hidesHeader && styles.hidden,
+          ]
+        }
       >
         {header}
         {signedIn?.installUrl ? (
@@ -181,6 +193,7 @@ export function PullsFrame({
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   over: { position: 'absolute', left: 0, right: 0, top: 0, zIndex: 1 },
+  hidden: { opacity: 0 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',

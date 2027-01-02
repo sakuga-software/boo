@@ -1,6 +1,6 @@
 import { pick } from '../../world/city';
 import { keyOf, noise, type Cell, type Family } from '../../world/shape';
-import { hex, type Color } from '../../skins';
+import { hex, mergedTone, type Color } from '../../skins';
 import type { Face } from '../../world/mark';
 import type { Body, Kind } from '../../world/world';
 import type { BaseLook, Craft, WallJob } from '../engine/house';
@@ -85,7 +85,7 @@ interface Look extends BaseLook {
 function lookOf({ seed, kind, pace, family }: Body): Look {
   const isDraft = kind === 'draft';
   const light = 1 + (noise(seed, 3) - 0.5) * 0.16 + { fast: 0.06, slow: -0.14, none: 0 }[pace ?? 'none'];
-  const tint = mul(TINT[kind], light);
+  const tint = mul(kind === 'merged' ? mergedTone(TINT.merged, seed) : TINT[kind], light);
   return {
     tint,
     plaster: mix(mul(tint, 1.08), WHITE, 0.08),
@@ -131,7 +131,7 @@ export const craftOf = (leaves: Leaves): Craft<Sprite, Look> => ({
   scaffold: ({ pen, face, phase, left, right, body }) =>
     scaffold(pen, face, { phase, hasCloth: noise(body.seed, keyOf(...face.cell), 64) < 0.4, left, right }, SITE),
   worksite: (pen, tops, seed) => worksite(pen, tops, seed, SITE),
-  stilts: (pen, cells, used, { wood }) => stilts(pen, cells, used, mix(wood, [0.5, 0.36, 0.26], 0.35)),
+  stilts: (pen, cells, around, { wood }) => stilts(pen, cells, around, mix(wood, [0.5, 0.36, 0.26], 0.35)),
 });
 
 /** The wall itself, with its frame of posts and beams. */

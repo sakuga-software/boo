@@ -1,4 +1,3 @@
-import type { Color } from '../../skins';
 import { backdropOf, type View } from './backdrop';
 import type { Card, Mood } from './painter';
 import { mix, mul, WHITE, type Atlas } from './pen';
@@ -73,56 +72,4 @@ export function sceneryInFront(view: View, { cloud }: Mood, scenery: Scenery): C
     back.one('mistB', { ...mist, at: 0.15, speed: 9, foot: height * 0.99, alpha: 0.72 }),
     back.one('mistA', { ...mist, at: 0.7, speed: 8, foot: height * 1.01, alpha: 0.66 }),
   ];
-}
-
-interface Flock {
-  /** Its picture in the atlas of the world. It looks to the left. */
-  picture: readonly number[];
-  count: number;
-  /** In points for a second. */
-  speed: number;
-  /** Its height on the screen, from 0 to 1 from the top. */
-  high: number;
-  /** The height of the first one, for a screen of a width of 1. */
-  size: number;
-  /** How much the wings change the picture, and how many times in a second. */
-  flap: readonly [part: number, speed: number];
-  /** `line`: one behind the other. `swarm`: with no order. */
-  order: 'wedge' | 'swarm' | 'line';
-  tint: Color;
-  alpha?: number;
-  isFlipped?: boolean;
-}
-
-/** What flies from one side to the other, again and again. */
-export function flock(view: View, look: Flock): Card[] {
-  const { width, height, time } = view;
-  const size = sizeOf(view) * look.size;
-  const length = width + 500;
-  return Array.from({ length: look.count }, (_, index) => {
-    const row = (index + 1) >> 1;
-    const side = index % 2 ? 1 : -1;
-    const wing = size * (1 - index * 0.05);
-    const beat = 1 - look.flap[0] * (0.5 + 0.5 * Math.sin(time * look.flap[1] * 2 * Math.PI + index * 2.1));
-    const place = {
-      wedge: [row * 1.1 + (index % 2) * 0.3, side * row * 0.5],
-      swarm: [index * 0.9 + Math.sin(time * 0.9 + index * 4) * 0.7, Math.sin(time * 1.3 + index * 2.6) * 1.1],
-      line: [index * 4.6 + Math.sin(index * 7) * 0.8, Math.sin(time * 0.4 + index * 3) * 0.25],
-    }[look.order];
-    const flown = (time * look.speed + 60) % length;
-    const x = width + 60 - flown + place[0]! * wing;
-    const wide = wing * look.picture[4]!;
-    return {
-      from: 'atlas' as const,
-      x: look.isFlipped ? width - x - wide : x,
-      y: height * look.high + place[1]! * wing + (1 - beat) * wing * 0.5,
-      width: wide,
-      height: wing * beat,
-      box: look.picture.slice(0, 4),
-      tint: look.tint,
-      alpha: look.alpha ?? 1,
-      paint: 'own' as const,
-      isFlipped: look.isFlipped ?? false,
-    };
-  });
 }

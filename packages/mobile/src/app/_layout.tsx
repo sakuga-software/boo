@@ -10,9 +10,13 @@ import { QuietProvider } from '@/features/quiet/quiet-context';
 import { RelayProvider } from '@/features/relay/relay-context';
 import { SettingsProvider } from '@/features/settings/settings-context';
 import { FONT_FILES } from '@/ui/fonts';
+import { SHEET_HEIGHT } from '@/features/pulls/detail/sheet';
 import { usePalette } from '@/ui/use-palette';
 
 void SplashScreen.preventAutoHideAsync();
+
+// A link to a pull request opens its sheet over the tabs.
+export const unstable_settings = { anchor: '(tabs)' };
 
 export default function RootLayout() {
   const [loaded, failed] = useFonts(FONT_FILES);
@@ -33,6 +37,25 @@ export default function RootLayout() {
                 <PushProvider>
                   <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: palette.background } }}>
                     <Stack.Screen name="(tabs)" />
+                    <Stack.Screen
+                      name="pull/[owner]/[repo]/[number]"
+                      options={{
+                        presentation: 'formSheet',
+                        sheetAllowedDetents: [SHEET_HEIGHT, 1],
+                        // The block stays clear and alive over the small sheet.
+                        sheetLargestUndimmedDetentIndex: 0,
+                        sheetGrabberVisible: true,
+                        sheetCornerRadius: 24,
+                      }}
+                    />
+                    {['read', 'checks'].map((screen) => (
+                      <Stack.Screen
+                        key={screen}
+                        name={`${screen}/[owner]/[repo]/[number]`}
+                        // They come over the sheet, so they cannot be a card of the stack under it.
+                        options={{ presentation: 'fullScreenModal', animation: 'slide_from_right' }}
+                      />
+                    ))}
                     <Stack.Screen
                       name="snooze"
                       options={{

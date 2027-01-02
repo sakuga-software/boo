@@ -101,7 +101,7 @@ export interface Craft<Name extends string, L extends BaseLook> {
   scaffold(job: Omit<WallJob<Name, L>, 'hasEave' | 'isFront'>): void;
   worksite(pen: Pen<Name>, tops: readonly Cell[], seed: number): void;
   /** What holds the cells that hang. */
-  stilts(pen: Pen<Name>, cells: readonly Cell[], used: Used, look: L): void;
+  stilts(pen: Pen<Name>, cells: readonly Cell[], around: Surroundings, look: L): void;
 }
 
 const NO_EDGE = 0.02;
@@ -148,7 +148,7 @@ export function houseMesh<Name extends string, L extends BaseLook>(
     top(work, cell);
   }
   pen.end = undefined;
-  craft.stilts(pen, body.cells, around.used, look);
+  craft.stilts(pen, body.cells, around, look);
   if (look.isDraft) craft.worksite(pen, tops, body.seed);
   return pen.mesh;
 }

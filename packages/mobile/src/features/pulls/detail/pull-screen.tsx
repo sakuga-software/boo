@@ -310,6 +310,18 @@ export function PullScreen() {
             <Chip palette={palette} color={tone} icon={glyph.icon} label={report.state} />
             {report.stalled ? <Chip palette={palette} color={palette.tones.yellow} icon="zz" label="stalled" /> : null}
             {report.stale ? <Chip palette={palette} color={palette.tones.gray} icon="stale" label="stale" /> : null}
+            <View style={styles.grow} />
+            <Pressable
+              accessibilityRole="link"
+              accessibilityLabel="Open on GitHub"
+              onPress={() => open('pull')}
+              style={styles.icon}
+            >
+              <Icon name="external" size={20} color={palette.accent} strokeWidth={1.9} />
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={back} style={styles.icon}>
+              <Icon name="x" size={20} color={palette.accent} strokeWidth={2.2} />
+            </Pressable>
           </View>
           <Label weight={600} size={20} color={palette.text} lines={2} style={styles.title}>
             {report.title || 'No title'}
@@ -479,33 +491,21 @@ export function PullScreen() {
 
   return (
     <View style={[styles.screen, { backgroundColor: palette.background }]}>
-      <View style={[styles.header, { paddingTop: insets.top + 4 }]}>
-        <Pressable accessibilityRole="button" onPress={back} hitSlop={8} style={styles.back}>
-          <Icon name="chevronLeft" size={20} color={palette.accent} />
-          <Label size={16} color={palette.accent}>
-            Pulls
-          </Label>
-        </Pressable>
-        <View style={styles.grow} />
-        {report ? (
-          <Pressable
-            accessibilityRole="link"
-            accessibilityLabel="Open on GitHub"
-            onPress={() => open('pull')}
-            style={styles.icon}
+      {/* The native sheet gives a wrong size to a list that it finds. It does not look in a view that stays. */}
+      <View collapsable={false} style={styles.grow}>
+        <View collapsable={false} style={styles.grow}>
+          <ScrollView
+            style={styles.grow}
+            contentContainerStyle={styles.content}
+            showsVerticalScrollIndicator={false}
+            refreshControl={
+              <RefreshControl refreshing={pulls.refreshing} onRefresh={refresh} tintColor={palette.muted} />
+            }
           >
-            <Icon name="external" size={20} color={palette.accent} strokeWidth={1.9} />
-          </Pressable>
-        ) : null}
+            {body}
+          </ScrollView>
+        </View>
       </View>
-      <ScrollView
-        style={styles.grow}
-        contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={pulls.refreshing} onRefresh={refresh} tintColor={palette.muted} />}
-      >
-        {body}
-      </ScrollView>
       {bar}
     </View>
   );
@@ -513,12 +513,10 @@ export function PullScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8 },
-  back: { height: 44, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center', gap: 2 },
-  icon: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  content: { paddingHorizontal: 16, paddingTop: 2, paddingBottom: 20, gap: 18 },
+  icon: { width: 44, height: 44, marginVertical: -9, alignItems: 'center', justifyContent: 'center' },
+  content: { paddingHorizontal: 16, paddingTop: 26, paddingBottom: 20, gap: 18 },
   head: { gap: 7 },
-  chips: { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
+  chips: { flexDirection: 'row', alignItems: 'center', gap: 6, marginRight: -10 },
   chip: {
     height: 26,
     paddingLeft: 7,

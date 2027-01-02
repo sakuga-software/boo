@@ -1,10 +1,9 @@
 import { hex } from '../../skins';
 import type { View } from '../engine/backdrop';
-import { flock, sceneryBehind, sceneryInFront, type Scenery } from '../engine/landscape';
+import { sceneryBehind, sceneryInFront, type Scenery } from '../engine/landscape';
 import { AIR, type Card, type Mood } from '../engine/painter';
-import { mix } from '../engine/pen';
 import type { Day, Season } from '../engine/weather';
-import { atlas, CYAN, type Leaves } from './look';
+import { atlas, type Leaves } from './look';
 
 const NIGHT: Mood = {
   top: hex('#090B26'),
@@ -108,25 +107,7 @@ const SCENERY: Scenery = {
   hills: 0.24,
   clouds: 0.84,
 };
-const { car, whale } = atlas.pictures;
-const CARS = { picture: car, flap: [0, 0], order: 'line', tint: [1, 1, 1] } as const;
 
-export const behindOf = (view: View, mood: Mood): Card[] => [
-  ...sceneryBehind(view, mood, SCENERY),
-  // A whale of light swims over the city.
-  ...flock(view, {
-    picture: whale,
-    count: 1,
-    speed: 7,
-    high: 0.2 + 0.012 * Math.sin(view.time * 0.4),
-    size: 0.2,
-    flap: [0.05, 0.12],
-    order: 'line',
-    tint: mix([0.8, 0.9, 1], CYAN, 0.35),
-    alpha: 0.45 + 0.35 * mood.night,
-  }),
-  ...flock(view, { ...CARS, count: 4, speed: 46, high: 0.335, size: 0.034 }),
-  ...flock(view, { ...CARS, count: 3, speed: 34, high: 0.395, size: 0.026, isFlipped: true }),
-];
+export const behindOf = (view: View, mood: Mood): Card[] => sceneryBehind(view, mood, SCENERY);
 
 export const inFrontOf = (view: View, mood: Mood): Card[] => sceneryInFront(view, mood, SCENERY);

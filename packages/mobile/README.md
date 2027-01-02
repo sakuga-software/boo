@@ -143,9 +143,12 @@ The first tab shows all the pull requests as one block (`src/features/block`), a
 - **What waits for the person is in front.** A red or a green piece starts from one of the two sides in front. If a piece
   behind changes to red, the block turns to the face that shows the most of them. « 2 behind » tells that others do not show,
   and a tap turns the block to them. 5 seconds after a turn, the block goes back to this face.
+- **A tap opens the pull request in a sheet** (`features/pulls/detail`), and the camera goes to its piece over the sheet: the
+  others are darker. A tap on another piece changes the sheet, and a tap beside the block closes it. The route gives the piece
+  (`opened-at.ts`), so a notification and a link do the same. Two fingers make the block larger, and move it up or down.
 - **The block moves little.** An older piece does not move when a new one comes. When a pull request leaves, the
   pieces above it fall. If the tower is too slim or too flat, or if its sides have holes, all the pieces grow again.
-- **The files** (`src/features/block`). `world` has the block with no drawing: `shape.ts` the sizes and the types, `city.ts` the plan,
+- **The files** (`src/features/block`). `world` has the block with no drawing: `shape.ts` the sizes and the types, `city.ts` the plan (houses side by side, each with its height and its own rhythm of walls),
   `layout.ts` the growth and the places, `world.ts` the motion, `pick.ts` the piece under a finger. `cubes` draws the plain
   cubes, `realm` draws the painted worlds, and `home` is the screen. All but `home` is pure and has tests:
   one compares the piece under a finger with a ray for each point of the screen.

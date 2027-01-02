@@ -126,7 +126,7 @@ export const SEASON_LOOKS: Record<Season, SeasonLook> = {
 
 const WHITE: Color = [1, 1, 1];
 
-/** The far mountain, the hills, the clouds, and the cranes that go by. */
+/** The far mountain, the hills, and the clouds. */
 export function behindOf(view: View, { cloud, hill }: Mood): Card[] {
   const { width, height } = view;
   const back = backdropOf(atlas.sky, view);
@@ -168,7 +168,6 @@ export function behindOf(view: View, { cloud, hill }: Mood): Card[] {
     back.one('bankA', { ...bank, at: 0.44, isFlipped: true }),
     back.one('bankA', { ...bank, at: 0.77 }),
     ...back.band('hills', { foot: height * 0.95, height: size * 0.24, tint: mul(hill, 1.9) }),
-    ...cranes(view, size, mix(WHITE, cloud, 0.65)),
   ];
 }
 
@@ -198,25 +197,4 @@ export function inFrontOf(view: View, { cloud }: Mood): Card[] {
     ...back.mist('mistB', { ...mist, at: 0.15, speed: 9, top: height * 0.915, half: low * 0.3, alpha: 0.72 }),
     ...back.mist('mistA', { ...mist, at: 0.7, speed: 8, top: height * 0.94, half: low * 0.26, alpha: 0.66 }),
   ];
-}
-
-/** Five cranes in a V. */
-function cranes({ width, height, time }: View, size: number, tint: Color): Card[] {
-  const flown = (time * 9) % (width + 500);
-  return Array.from({ length: 5 }, (_, index) => {
-    const wing = size * (0.05 - index * 0.003);
-    const row = (index + 1) >> 1;
-    const side = index % 2 ? 1 : -1;
-    return {
-      from: 'atlas' as const,
-      x: width + 60 - flown + row * wing * 1.1 + (index % 2) * wing * 0.3,
-      y: height * 0.2 + side * row * wing * 0.5 + Math.sin(time * 1.3 + index) * 3,
-      width: wing * 1.22,
-      height: wing * (0.9 + 0.12 * Math.sin(time * 4.5 + index * 1.1)),
-      box: atlas.pictures.crane.slice(0, 4),
-      tint,
-      alpha: 0.95,
-      paint: 'own' as const,
-    };
-  });
 }

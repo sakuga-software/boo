@@ -2,6 +2,7 @@ import type { Color } from '../../skins';
 import type { Face } from '../../world/mark';
 import { noise, type Cell } from '../../world/shape';
 import type { Beside } from './house';
+import type { Surroundings } from './realm';
 import { GROUND, radians, type Island } from './island';
 import { MODE } from './mode';
 import type { Vector } from './painter';
@@ -116,11 +117,14 @@ export function worksite(pen: Pen, tops: readonly Cell[], seed: number, { post, 
 }
 
 /** The cells that hang stand on a frame of posts. */
-export function stilts(pen: Pen, cells: readonly Cell[], used: Used, color: Color): void {
+export function stilts(pen: Pen, cells: readonly Cell[], { used, hides }: Surroundings, color: Color): void {
   for (const [x, y, z] of cells) {
     if (y === 0 || used(x, y - 1, z)) continue;
     let low = y;
     while (low > 0 && !used(x, low - 1, z)) low--;
+    pen.box([x - 0.02, y - 0.1, z - 0.02], [x + 1.02, y, z + 1.02], mul(color, 0.8), LAYER.timber, 'tb');
+    // A frame that is in front of a mark is not there: the floor then hangs alone, as a balcony.
+    if (hides({ x0: x, z0: z, x1: x + 1, z1: z + 1, y: low }, y - low)) continue;
     const posts = corners(x + 0.1, z + 0.1, x + 0.9, z + 0.9);
     const sides = [
       [0, -1],
@@ -138,7 +142,6 @@ export function stilts(pen: Pen, cells: readonly Cell[], used: Used, color: Colo
         pen.bar([a, up + 0.05, b], [c, up + 0.95, d], 0.035, mul(color, 0.85));
       }
     });
-    pen.box([x - 0.02, y - 0.1, z - 0.02], [x + 1.02, y, z + 1.02], mul(color, 0.8), LAYER.timber, 'tb');
   }
 }
 

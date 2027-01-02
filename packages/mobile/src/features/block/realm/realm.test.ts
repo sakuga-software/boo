@@ -209,6 +209,7 @@ for (const { name, realm } of WORLDS)
         for (let index = 0; index < arrangement; index++) arrangeWorld(world, items(size));
         world.bodies = world.bodies.filter((body) => !body.leaves);
         const used = usedIn(world);
+        const ends = new Map(world.bodies.flatMap((body) => body.exits.map((cell) => [keyOf(...cell), body] as const)));
         const isInCube = (from: readonly number[], way: readonly number[]) => {
           for (let far = 0.05; far < 40; far += 0.04) {
             const [x, y, z] = from.map((value, axis) => Math.floor(value + way[axis]! * far)) as [
@@ -217,6 +218,13 @@ for (const { name, realm } of WORLDS)
               number,
             ];
             if (used(x, y, z)) return true;
+            // A piece that waits for the person is also in a part of the next cell.
+            const piece = ends.get(keyOf(x, y, z));
+            if (piece) {
+              const { side, kind } = piece;
+              const at = from[side.axis]! + way[side.axis]! * far;
+              if ((side.end > 0 ? at - Math.floor(at) : Math.ceil(at) - at) < OUT[kind]) return true;
+            }
           }
           return false;
         };
@@ -270,10 +278,10 @@ for (const { name: world, realm } of WORLDS)
         now[name].forEach((value, index) =>
           assert.ok(Math.abs(value - before[name][index]!) < 0.03, `${name} jumps at ${minute / 60} h`),
         );
-      // The disc changes only while it is off the sky, behind the hills or over the top.
+      // The disc changes only while it is off the sky, behind the hills or beside the screen.
       if (now.disc.join() !== before.disc.join())
         assert.ok(
-          [now, before].every(({ at }) => at[1] > 0.95 || at[1] < -0.1),
+          [now, before].every(({ at }) => at[1] > 0.95 || at[0] > 1.15),
           `the disc changes at ${minute / 60} h`,
         );
       before = now;
