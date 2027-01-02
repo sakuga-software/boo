@@ -358,7 +358,8 @@ export function BlockView({
     const state = engine.current;
     state.skin = skin;
     if (!hasChip) return;
-    const isWanted = () => state.skin === skin && state.chip !== undefined && state.isOpen;
+    let isCurrent = true;
+    const isWanted = () => isCurrent && state.chip !== undefined && state.isOpen;
     const show = () => {
       if (skin === 'plain') setRealm(undefined);
       state.painted = skin;
@@ -395,6 +396,9 @@ export function BlockView({
     };
     // Without its picture, the block keeps the look that it has.
     load().catch(() => {});
+    return () => {
+      isCurrent = false;
+    };
   }, [skin, hasChip, run]);
 
   const openChip = (gl: ExpoWebGLRenderingContext) => {
