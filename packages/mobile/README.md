@@ -145,7 +145,8 @@ The first tab shows all the pull requests as one block (`src/features/block`), a
   and a tap turns the block to them. 5 seconds after a turn, the block goes back to this face.
 - **A tap opens the pull request in a sheet** (`features/pulls/detail`), and the camera goes to its piece over the sheet: the
   others are darker. A tap on another piece changes the sheet, and a tap beside the block closes it. The route gives the piece
-  (`opened-at.ts`), so a notification and a link do the same. Two fingers make the block larger, and move it up or down.
+  (`opened-at.ts`), so a notification and a link do the same. Two fingers make the block larger around
+  their place, and take it with them. A tap beside the block shows all of it again. A turn goes on a little after the finger.
 - **The block moves little.** An older piece does not move when a new one comes. When a pull request leaves, the
   pieces above it fall. If the tower is too slim or too flat, or if its sides have holes, all the pieces grow again.
 - **The files** (`src/features/block`). `world` has the block with no drawing: `shape.ts` the sizes and the types, `city.ts` the plan (houses side by side, each with its height and its own rhythm of walls),
