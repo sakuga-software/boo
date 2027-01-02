@@ -1,11 +1,13 @@
-import type { ReactNode } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { useState, type ReactNode } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ghost } from '@/ui/ghost';
 import { useRelayContext } from './relay-context';
 import { Button } from '@/ui/button';
 import { font } from '@/ui/fonts';
+import { Label } from '@/ui/kit';
+import { WelcomeBlock } from './welcome-block';
 import { usePalette } from '@/ui/use-palette';
 
 /** The sign-in to the relay, from the button to the installation of the App. */
@@ -14,6 +16,8 @@ export function SignInScreen() {
   const relay = useRelayContext();
   const router = useRouter();
   const { state } = relay;
+  // The finger turns the block: the page must not scroll under it.
+  const [held, setHeld] = useState(false);
   if (state.status === 'signedIn') return null;
 
   const text = { color: palette.text };
@@ -27,11 +31,26 @@ export function SignInScreen() {
   else if (state.status === 'signedOut')
     body = (
       <>
-        <Text style={muted}>Sign in with GitHub to follow your pull requests from the relay.</Text>
+        <View style={styles.words}>
+          <Text accessibilityRole="header" style={[styles.headline, text]}>
+            Your pull requests, as one block
+          </Text>
+          <Text style={muted}>Each piece is a pull request. What needs you sticks out.</Text>
+        </View>
         {state.notice ? <Text style={[styles.notice, text]}>{state.notice}</Text> : null}
         {button('Sign in with GitHub', relay.start)}
-        <Text style={[styles.small, text]}>Relay: {relay.relayUrl}</Text>
-        {button('Settings', () => router.push('/settings'), 'secondary')}
+        {relay.relayUrl === relay.defaultRelayUrl ? null : (
+          <Text style={[styles.small, text]}>Relay: {relay.relayUrl}</Text>
+        )}
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push('/settings')}
+          style={({ pressed }) => [styles.link, pressed && styles.pressed]}
+        >
+          <Label weight={600} size={15} color={palette.accentText}>
+            Settings
+          </Label>
+        </Pressable>
       </>
     );
   else {
@@ -41,7 +60,13 @@ export function SignInScreen() {
       body = (
         <>
           <Text style={muted}>Type this code on GitHub:</Text>
-          <Text selectable accessibilityLabel={`Code ${step.userCode}`} style={[styles.code, text]}>
+          <Text
+            selectable
+            adjustsFontSizeToFit
+            numberOfLines={1}
+            accessibilityLabel={`Code ${step.userCode}`}
+            style={[styles.code, text]}
+          >
             {step.userCode}
           </Text>
           {button(step.opened ? 'Copy the code and open GitHub again' : 'Copy the code and open GitHub', () => {
@@ -82,22 +107,28 @@ export function SignInScreen() {
 
   return (
     <SafeAreaView style={[styles.screen, { backgroundColor: palette.background }]}>
-      <View style={styles.body}>
+      <ScrollView scrollEnabled={!held} contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
         <View style={styles.brand}>
-          <Ghost palette={palette} size={56} />
+          <Ghost palette={palette} size={30} />
           <Text style={[styles.title, text]}>boo</Text>
         </View>
+        {/* A session that the phone still reads shows its own block a moment later, not an example. */}
+        {state.status === 'loading' ? null : <WelcomeBlock onHold={setHeld} />}
         {body}
-      </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  body: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16, padding: 24 },
-  brand: { alignItems: 'center', gap: 4, marginBottom: 8 },
-  title: { ...font(700, 44), letterSpacing: -0.9 },
+  body: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', gap: 18, padding: 24 },
+  brand: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  title: { ...font(700, 30), letterSpacing: -0.6 },
+  words: { gap: 6 },
+  headline: { ...font(700, 24), letterSpacing: -0.4, textAlign: 'center' },
+  link: { minHeight: 44, paddingHorizontal: 20, justifyContent: 'center' },
+  pressed: { opacity: 0.6 },
   muted: { ...font(400, 16), textAlign: 'center' },
   small: { ...font(400, 13), textAlign: 'center', opacity: 0.7 },
   notice: { ...font(500, 15), textAlign: 'center' },

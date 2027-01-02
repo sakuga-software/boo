@@ -9,6 +9,9 @@ import type { IconName } from '@/ui/icons';
 import { Label } from '@/ui/kit';
 import { usePalette } from '@/ui/use-palette';
 
+/** Four words must stay side by side. The bar of iOS does not grow with the text at all. */
+const MAX_SCALE = 1.3;
+
 type BottomTabBarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>['tabBar']>>[0];
 
 const TABS: Record<string, { label: string; icon: IconName }> = {
@@ -52,12 +55,12 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
             style={styles.tab}
           >
             <Icon name={tab.icon} size={22} color={color} strokeWidth={1.8} />
-            <Label weight={focused ? 600 : 500} size={11} color={color}>
+            <Label weight={focused ? 600 : 500} size={11} maxScale={MAX_SCALE} color={color}>
               {tab.label}
             </Label>
             {badge ? (
               <View style={[styles.badge, { backgroundColor: palette.accent }]}>
-                <Label weight={700} size={10} color={palette.onAccent}>
+                <Label weight={700} size={10} maxScale={1} color={palette.onAccent}>
                   {badge > 99 ? '99+' : String(badge)}
                 </Label>
               </View>
@@ -71,7 +74,7 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
 
 const styles = StyleSheet.create({
   bar: { flexDirection: 'row', paddingTop: 4, paddingHorizontal: 8, borderTopWidth: StyleSheet.hairlineWidth * 2 },
-  tab: { flex: 1, height: 44, alignItems: 'center', justifyContent: 'center', gap: 2 },
+  tab: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', gap: 2 },
   badge: {
     position: 'absolute',
     top: 0,

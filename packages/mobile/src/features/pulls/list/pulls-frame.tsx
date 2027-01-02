@@ -118,9 +118,15 @@ export function PullsFrame({
   else if (view.kind === 'failed')
     body = (
       <View style={styles.center}>
-        <Label size={15} color={palette.tones.red} lines={4} style={styles.centered}>
-          {view.message}
-        </Label>
+        <Ghost palette={palette} size={56} resting />
+        <View accessible accessibilityRole="alert" style={styles.failed}>
+          <Label weight={700} size={20} color={palette.text} lines={3} style={styles.centered}>
+            boo cannot read your pull requests
+          </Label>
+          <Label size={14} color={palette.muted} lines={6} style={styles.centered}>
+            {view.message}
+          </Label>
+        </View>
         <BigButton label="Try again" onPress={refresh} bg={palette.accent} fg={palette.onAccent} flex={false} />
       </View>
     );
@@ -240,6 +246,7 @@ const styles = StyleSheet.create({
   },
   mergedIcon: { width: 26, alignItems: 'center' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16, padding: 24 },
+  failed: { gap: 6 },
   centered: { textAlign: 'center' },
   grow: { flex: 1 },
   shrink: { flexShrink: 1 },

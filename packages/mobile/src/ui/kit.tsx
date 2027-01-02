@@ -14,15 +14,27 @@ interface LabelProps {
   size: number;
   color: string;
   lines?: number;
+  /** How much the text can grow with the setting of the phone. Undefined: with no limit. */
+  maxScale?: number;
   style?: StyleProp<TextStyle>;
   accessibilityLabel?: string;
 }
 
 /** A text in Hanken Grotesk, with the figures of a table. One line by default, cut with an ellipsis. */
-export function Label({ children, weight = 400, size, color, lines = 1, style, accessibilityLabel }: LabelProps) {
+export function Label({
+  children,
+  weight = 400,
+  size,
+  color,
+  lines = 1,
+  maxScale,
+  style,
+  accessibilityLabel,
+}: LabelProps) {
   return (
     <Text
       numberOfLines={lines}
+      maxFontSizeMultiplier={maxScale}
       accessibilityLabel={accessibilityLabel}
       style={[font(weight, size), styles.figures, { color }, style]}
     >
@@ -157,7 +169,7 @@ export function AvatarBadge({
       {avatar.claude ? (
         <Icon name="claude" size={Math.round(size * 0.55)} color={avatar.fg} strokeWidth={2.6} />
       ) : (
-        <Label weight={700} size={monoSize(size)} color={avatar.fg}>
+        <Label weight={700} size={monoSize(size)} maxScale={1} color={avatar.fg}>
           {avatar.mono}
         </Label>
       )}
@@ -311,7 +323,7 @@ export function Segmented<T extends string>({
             style={[
               styles.segment,
               {
-                height,
+                minHeight: height,
                 backgroundColor: on ? palette.segOn : 'transparent',
                 boxShadow: on ? palette.segShadow : undefined,
               },
@@ -415,8 +427,15 @@ const styles = StyleSheet.create({
   badge: { position: 'absolute', right: -4, bottom: -4 },
   pips: { flexDirection: 'row', gap: 2 },
   pip: { width: 6, height: 6, borderRadius: 3 },
-  pillTarget: { height: 44, justifyContent: 'center' },
-  pill: { height: 32, paddingHorizontal: 14, borderRadius: 16, flexDirection: 'row', alignItems: 'center' },
+  pillTarget: { minHeight: 44, justifyContent: 'center' },
+  pill: {
+    minHeight: 32,
+    paddingHorizontal: 14,
+    paddingVertical: 4,
+    borderRadius: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
   pillWithIcon: { paddingLeft: 9, paddingRight: 11, gap: 5 },
   pressed: { opacity: 0.6 },
   toggle: { width: 51, height: 31, padding: 2, borderRadius: 16, flexDirection: 'row' },
@@ -438,8 +457,22 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   noticeWithAction: { paddingVertical: 4, paddingRight: 4 },
-  noticeButton: { height: 36, paddingHorizontal: 12, borderRadius: 18, justifyContent: 'center' },
+  noticeButton: {
+    minHeight: 36,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: 18,
+    justifyContent: 'center',
+  },
   grow: { flex: 1, minWidth: 0 },
-  big: { height: 48, borderRadius: 24, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  big: {
+    minHeight: 48,
+    paddingVertical: 6,
+    borderRadius: 24,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
   bigFit: { paddingHorizontal: 18 },
 });

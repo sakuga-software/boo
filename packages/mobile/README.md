@@ -43,6 +43,9 @@ of a relative import inside `packages/core/src`, so Metro finds the `.ts` file.
 
 ## Sign in to the relay
 
+Before the sign-in, the home screen shows an example of a block (`welcome-block.tsx`), which the finger can turn, and what its
+colors say. Its pieces are not pull requests.
+
 The home screen signs in with the device flow of GitHub, on the relay of the settings. The code is the one of the CLI
 (`connectRelay` and `closeRelaySession` in `packages/core/src/relay.ts`):
 
