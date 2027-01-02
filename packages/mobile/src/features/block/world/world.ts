@@ -142,6 +142,8 @@ export interface World {
   focus: Focus | undefined;
   /** How much the person made the block larger with two fingers. 1: the whole block is on the screen. */
   zoom: number;
+  /** The speed of a turn that the finger started, in radians in a second. */
+  spin: number;
   camera: Camera;
   aim: Camera;
   /** The block goes down a little when a piece falls on it, in points. */
@@ -262,6 +264,7 @@ function start(bodies: Body[], plan: Plan, arrangement: number, screen: World['s
     arrangement,
     focus: undefined,
     zoom: 1,
+    spin: 0,
     camera,
     aim: { ...camera },
     dip: 0,
@@ -328,6 +331,7 @@ const isOnFace = ({ aim }: World) => Math.abs(aim.yaw - YAW - Math.round((aim.ya
 /** Turns to a face by the shortest way. */
 function turnTo(world: World, face: number): void {
   const yaw = YAW + face * QUARTER;
+  world.spin = 0;
   world.aim.yaw = yaw + Math.round((world.camera.yaw - yaw) / (4 * QUARTER)) * 4 * QUARTER;
   world.aim.pitch = PITCH;
 }
@@ -407,24 +411,50 @@ export function focusWorld(world: World, focus: Focus | undefined): void {
 }
 
 const MAX_ZOOM = 4;
+/** Under this zoom, the person meant to see the whole block again. */
+const SMALL_ZOOM = 1.15;
 
-/** Two fingers make the block larger around the point between them, and move it up or down. */
-export function zoomWorld(world: World, factor: number, at: number, dy: number): void {
+type Point = readonly [x: number, y: number];
+
+/**
+ * Two fingers make the block larger around the point between them (`at`), and take it with them (`move`), in points.
+ * The camera looks at another point of the block, so a turn is around what the person looks at.
+ */
+export function zoomWorld(world: World, factor: number, at: Point, move: Point): void {
   const zoom = Math.max(1, Math.min(MAX_ZOOM, world.zoom * factor));
   const scale = zoom / world.zoom;
   world.zoom = zoom;
   if (zoom === 1 && !world.focus) return aimAtBlock(world);
-  const { camera, screen, bodies } = world;
+  const { camera, screen, bodies, plan } = world;
   const size = camera.size * scale;
   const height = Math.max(1, ...bodies.flatMap(({ cells }) => cells.map((cell) => cell[1] + 1)));
   // A part of the block always stays on the screen.
   const half = (height * size) / 2;
   const y = Math.max(
     screen.height * 0.4 - half,
-    Math.min(screen.height * 0.6 + half, at + (camera.y - at) * scale + dy),
+    Math.min(screen.height * 0.6 + half, at[1] + (camera.y - at[1]) * scale + move[1]),
   );
-  Object.assign(camera, { size, y });
-  Object.assign(world.aim, { size, y });
+  const beside = at[0] - screen.width / 2;
+  const [right, toward] = [Math.cos(camera.yaw), -Math.sin(camera.yaw)];
+  const [x, , z] = camera.middle;
+  // How far the camera looks beside the heart of the block, in cells.
+  const from = (x - plan.n / 2) * right + (z - plan.n / 2) * toward;
+  const far = plan.n * 0.7;
+  const to = Math.max(-far, Math.min(far, from + beside / camera.size - (beside + move[0]) / size));
+  const middle: Cell = [x + right * (to - from), camera.middle[1], z + toward * (to - from)];
+  Object.assign(camera, { size, y, middle });
+  Object.assign(world.aim, { size, y, middle });
+}
+
+/** Shows the whole block again, or the piece that the person opened. */
+export function resetZoom(world: World): void {
+  world.zoom = 1;
+  aimAtBlock(world);
+}
+
+/** The fingers leave the block: a small zoom closes. */
+export function endZoom(world: World): void {
+  if (world.zoom > 1 && world.zoom < SMALL_ZOOM) resetZoom(world);
 }
 
 /**
@@ -587,6 +617,14 @@ export function stepWorld(world: World, dt: number, calm = false, dragged = fals
     moves = true;
     return from + gap * Math.min(1, dt * 9);
   };
+  if (calm || dragged) world.spin = 0;
+  if (world.spin !== 0) {
+    camera.yaw += world.spin * dt;
+    aim.yaw = camera.yaw;
+    world.spin *= Math.exp(-dt * SPIN.slow);
+    if (Math.abs(world.spin) < SPIN.end) world.spin = 0;
+    moves = true;
+  }
   if (!dragged) {
     camera.yaw = toward(camera.yaw, aim.yaw);
     camera.pitch = toward(camera.pitch, aim.pitch);
@@ -689,10 +727,21 @@ export function stepWorld(world: World, dt: number, calm = false, dragged = fals
   return moves;
 }
 
+/** The turn of a finger, in radians for a point. */
+const TURN = 0.011;
+/** How fast a turn slows down, the speed where it stops, and the highest speed. */
+const SPIN = { slow: 3.6, end: 0.06, most: 9 } as const;
+
+/** The finger leaves the block at this speed, in points in a second: the block goes on, then slows down. */
+export function spinWorld(world: World, speed: number): void {
+  const spin = -speed * TURN;
+  world.spin = Math.abs(spin) < 0.4 ? 0 : Math.max(-SPIN.most, Math.min(SPIN.most, spin));
+}
+
 /** Turns the camera with the finger, by a move in points. */
 export function turnWorld(world: World, dx: number, dy: number): void {
   const { camera, aim } = world;
-  camera.yaw -= dx * 0.011;
+  camera.yaw -= dx * TURN;
   camera.pitch = Math.max(0.1, Math.min(1.15, camera.pitch + dy * 0.009));
   aim.yaw = camera.yaw;
   aim.pitch = camera.pitch;

@@ -12,8 +12,11 @@ import { markFace } from './mark';
 import {
   arrangeWorld,
   createWorld,
+  endZoom,
   focusWorld,
   itemsOf,
+  resetZoom,
+  spinWorld,
   stepWorld,
   syncWorld,
   turnBehind,
@@ -607,19 +610,88 @@ test('two fingers make the block larger around their place, in limits, and the w
   const world = createWorld(items(40), SCREEN);
   rest(world);
   const { size, y } = world.camera;
-  zoomWorld(world, 2, y, 0);
+  const middle: [number, number] = [SCREEN.width / 2, y];
+  zoomWorld(world, 2, middle, [0, 0]);
   assert.ok(Math.abs(world.camera.size - size * 2) < 1e-6 && Math.abs(world.camera.y - y) < 1e-6);
-  zoomWorld(world, 100, y, 0);
+  zoomWorld(world, 100, middle, [0, 0]);
   assert.ok(Math.abs(world.camera.size - size * 4) < 1e-6);
-  zoomWorld(world, 1, y, 10_000);
+  zoomWorld(world, 1, middle, [10_000, 10_000]);
   const low = Math.min(...targetsOf(world).flatMap(({ points }) => points.map((point) => point[1])));
-  assert.ok(low < SCREEN.height, 'the block is out of the screen');
+  const left = Math.min(...targetsOf(world).flatMap(({ points }) => points.map((point) => point[0])));
+  assert.ok(low < SCREEN.height && left < SCREEN.width, 'the block is out of the screen');
   // A new list does not take the person away from what they look at.
   syncWorld(world, items(41));
   assert.equal(world.aim.size, size * 4);
-  zoomWorld(world, 0.001, y, 0);
+  zoomWorld(world, 0.001, middle, [0, 0]);
   rest(world);
   assert.equal(world.zoom, 1);
+});
+
+test('the point between two fingers stays between them, from any side', () => {
+  for (const turn of [0, 40, 200]) {
+    const world = createWorld(items(40), SCREEN);
+    rest(world);
+    turnWorld(world, turn, 0);
+    /** The place on the screen of a corner of a wall: always the same one. */
+    const corner = () => {
+      const { points } = targetsOf(world).at(-1)!;
+      return points[0]!;
+    };
+    const at = [...corner()] as const;
+    zoomWorld(world, 1.6, at, [12, -9]);
+    const [x, y] = corner();
+    assert.ok(Math.hypot(x - at[0] - 12, y - at[1] + 9) < 0.01, `turn ${turn}: ${x - at[0]}, ${y - at[1]}`);
+  }
+});
+
+test('a zoom that is almost closed closes, and a larger one stays', () => {
+  const world = createWorld(items(40), SCREEN);
+  rest(world);
+  const { size, middle } = world.camera;
+  zoomWorld(world, 1.1, [60, 100], [0, 0]);
+  endZoom(world);
+  rest(world);
+  assert.equal(world.zoom, 1);
+  assert.ok(Math.abs(world.camera.size - size) < 0.01);
+  assert.deepEqual(world.aim.middle, middle);
+  zoomWorld(world, 2, [60, 100], [0, 0]);
+  endZoom(world);
+  assert.equal(world.zoom, 2);
+  resetZoom(world);
+  rest(world);
+  assert.ok(Math.abs(world.camera.size - size) < 0.01);
+});
+
+test('a turn goes on after the finger, slows down, and stops', () => {
+  const world = createWorld(items(20), SCREEN);
+  rest(world);
+  turnWorld(world, 20, 0);
+  const { yaw } = world.camera;
+  spinWorld(world, 600);
+  const speeds: number[] = [];
+  let before = yaw;
+  for (let frame = 0; stepWorld(world, 0.016); frame++) {
+    assert.ok(frame < 300, 'the block turns for ever');
+    speeds.push(Math.abs(world.camera.yaw - before));
+    before = world.camera.yaw;
+  }
+  assert.ok(world.camera.yaw < yaw - 0.8, 'it goes on in the direction of the finger');
+  assert.ok(speeds.every((speed, index) => index === 0 || speed <= speeds[index - 1]! + 1e-9));
+  assert.equal(world.aim.yaw, world.camera.yaw);
+});
+
+test('a slow finger, less motion, or a turn to a face leaves no speed', () => {
+  const world = createWorld(items(20), SCREEN);
+  rest(world);
+  spinWorld(world, 20);
+  assert.equal(world.spin, 0);
+  spinWorld(world, 600);
+  const { yaw } = world.camera;
+  stepWorld(world, 0.016, true);
+  assert.equal(world.camera.yaw, yaw);
+  spinWorld(world, 600);
+  turnBehind(world);
+  assert.equal(world.spin, 0);
 });
 
 test('merged pieces have tones that differ, all of them violet', () => {
