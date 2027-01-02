@@ -191,6 +191,13 @@ The key `quiet` of the settings holds the pushes of a user:
 - A repository that the user does not read, or a pull request that the relay does not follow, gets 404
   with `"code": "no-pull"`. 502 if GitHub fails.
 
+## Read a pull request that left the list
+
+`GET /report?repo=owner/name&number=N` gives `{ "report" }`, with the keys of a report of `GET /state`, for any pull
+request that the relay still has: 7 days after its merge. The list gives a merged pull request with no reviewer and
+no check. This report keeps the ones of its last commit, so the phone shows the score and the checks that it had.
+The refusals are the ones of `GET /pull`. The relay does not read GitHub for it.
+
 ## Merge from the phone
 
 `POST /merge` takes `{ "repo": "owner/name", "number", "method": "squash" | "merge" | "rebase",

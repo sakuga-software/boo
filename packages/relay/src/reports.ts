@@ -212,6 +212,21 @@ function talkOf(
   return events;
 }
 
+/** The report of one pull request. For one that left, the reviewers and the checks are the ones of its last commit. */
+export function reportAtMerge(
+  { pr, snapshot }: Required<Pick<StoredPull, 'pr' | 'snapshot'>>,
+  settings: Settings,
+  now: Date,
+  login: string,
+): PullRequestReport {
+  const of = (status: typeof snapshot.status) =>
+    buildReport([{ pr, snapshot: { ...snapshot, status } }], new Map(), settings, now, login)[0]!;
+  const report = of(snapshot.status);
+  if (!hasLeft(report)) return report;
+  const { reviewers, checks } = of('open');
+  return { ...report, reviewers, checks };
+}
+
 /** The reports of the repositories that the user reads through the App. */
 export const readableReports = (state: UserState, repos: ReadonlySet<string>): UserState => ({
   ...state,

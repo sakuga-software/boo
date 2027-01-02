@@ -12,7 +12,7 @@ import { Hub, type RelayEvent, type Subscriber } from './hub.js';
 import type { Session, SessionStore } from './sessions.js';
 import { PUSH_TOKEN, PushNotifier, type PushOptions } from './push.js';
 import { validSignature } from './signature.js';
-import { readableReports, type Reports } from './reports.js';
+import { readableReports, reportAtMerge, type Reports } from './reports.js';
 import type { StateStore } from './state-store.js';
 import type { Tracker } from './tracker.js';
 
@@ -295,6 +295,33 @@ export function createRelay(options: RelayOptions) {
   }
 
   /**
+   * The report of one pull request, `?repo=owner/name&number=N`, also after it left the list. The report of a
+   * merge keeps the reviewers and the checks of its last commit, which the one of the list does not have.
+   */
+  async function onGetReport(request: IncomingMessage, session: Session, response: ServerResponse): Promise<void> {
+    const { store: state } = stateOf();
+    const query = new URL(request.url ?? '/', 'http://relay').searchParams;
+    const repo = query.get('repo') ?? '';
+    const number = Number(query.get('number'));
+    if (!REPO.test(repo) || !Number.isInteger(number) || number < 1)
+      throw new HttpError(400, 'repo must be "owner/name", and number the number of a pull request', 'bad-request');
+    const unknown = new HttpError(404, `No pull request ${repo}#${number} for this session`, 'no-pull');
+    if (!(await access.repos(session)).has(repo.toLowerCase())) throw unknown;
+    const stored = state.pull({ repo, number });
+    if (!stored?.snapshot) throw unknown;
+    const settings = state.config(session.user.login)?.settings ?? parseSettings(undefined);
+    response.setHeader('cache-control', 'no-store');
+    json(response, 200, {
+      report: reportAtMerge(
+        { pr: stored.pr, snapshot: stored.snapshot },
+        settings,
+        new Date((options.now ?? Date.now)()),
+        session.user.login,
+      ),
+    });
+  }
+
+  /**
    * BOO-35: the work of one day, `?date=YYYY-MM-DD&tz=<IANA zone>`: the pull requests merged that day
    * in the repositories that the user reads now, the count of the day before, the reviews and the
    * checks that turned red, and the first time of the history.
@@ -540,6 +567,8 @@ export function createRelay(options: RelayOptions) {
         return onGetState(authenticate(request), response);
       case 'GET /pull':
         return onGetPull(request, authenticate(request), response);
+      case 'GET /report':
+        return onGetReport(request, authenticate(request), response);
       case 'GET /state/day':
         return onGetDay(request, authenticate(request), response);
       case 'GET /quiet':

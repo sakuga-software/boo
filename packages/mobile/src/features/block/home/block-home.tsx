@@ -177,7 +177,7 @@ function Block({
   const show = (report: PullRequestReport) => {
     scroll.current?.scrollTo({ y: 0 });
     // The sheet stays open when the person goes from one piece to another.
-    if (opened) router.setParams(routeOf(report));
+    if (opened) router.setParams({ ...routeOf(report), mergedAt: undefined });
     else router.push({ pathname: '/pull/[owner]/[repo]/[number]', params: routeOf(report) });
   };
   const openKey = (key: string | undefined) => {
@@ -187,9 +187,11 @@ function Block({
     }
     const report = view.reports.find((item) => reportKey(item) === key);
     if (report) return show(report);
-    // The relay has no more details of a pull request that left its list: its day has the most.
     const merge = merges.get(key);
-    if (merge) router.push({ pathname: '/day/[date]', params: { date: dateOf(new Date(merge.mergedAt)) } });
+    if (!merge) return;
+    const params = { ...routeOf(merge), mergedAt: merge.mergedAt };
+    if (opened) router.setParams(params);
+    else router.push({ pathname: '/pull/[owner]/[repo]/[number]', params });
   };
   // The sky of a skin is dark in both schemes.
   const on = skin === 'plain' ? palette : PALETTES.dark;

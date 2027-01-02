@@ -323,10 +323,7 @@ export function PullScreen() {
     const blockers = blockersOf(report, reports, powers);
     const head = headTime(report, at);
     const changes = report.changes ?? null;
-    const left = report.state === 'merged' || report.state === 'closed';
-    const notes = detailSections(report, reports, at, now).filter(
-      ({ label }) => label === 'notes' || label === 'merged',
-    );
+    const notes = detailSections(report, reports, at, now).filter(({ label }) => label === 'notes');
     const main = mainAction(report, blockers, powers);
     const jobs = jobsOf(report);
     let checks: ReactNode = null;
@@ -411,7 +408,7 @@ export function PullScreen() {
             </Pressable>
           </Card>
         )}
-        {rerun && !left ? <ActionCard progress={rerun} palette={palette} onGitHub={() => open('checks')} /> : null}
+        {rerun ? <ActionCard progress={rerun} palette={palette} onGitHub={() => open('checks')} /> : null}
         {blockers.length > 0 ? (
           <Section
             palette={palette}
@@ -452,7 +449,7 @@ export function PullScreen() {
           </Section>
         ) : null}
         <AgentCard report={report} palette={palette} />
-        {left || report.error ? null : (
+        {report.error ? null : (
           <Reviewers
             report={report}
             palette={palette}
@@ -463,7 +460,7 @@ export function PullScreen() {
             })}
           />
         )}
-        {left || report.error ? null : checks}
+        {report.error ? null : checks}
         {notes.length > 0 ? (
           <Section palette={palette} title="Notes">
             <Card palette={palette} style={styles.notes}>

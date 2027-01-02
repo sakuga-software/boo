@@ -1255,6 +1255,48 @@ test('a merge asks the tracker to read the pull request again, and a refused mer
   assert.deepEqual(changes, ['pull_request acme/web#7']);
 });
 
+test('GET /report gives a merged pull request with its score and its checks, only to a user that reads it', async (t) => {
+  const { base, store } = await startStatefulRelay(t);
+  const session = await login(base, 'ghu_alice');
+  const pull = { repo: 'acme/web', number: 7, title: 'PR', url: 'https://github.com/acme/web/pull/7' };
+  const snapshot = {
+    ...snapshotOf('a1'),
+    status: 'merged' as const,
+    mergedBy: 'bob',
+    mergedAt: '2026-11-20T10:00:00Z',
+    checks: [{ name: 'ci', state: 'success' as const }],
+    reviews: [
+      {
+        user: { login: 'kento-review[bot]' },
+        commit_id: 'a1',
+        submitted_at: '2026-11-20T09:00:00Z',
+        state: 'APPROVED',
+        body: 'Confidence score: 5/5',
+        threadReply: false,
+      },
+    ],
+  };
+  store.savePull(pull, { snapshot }, Date.now());
+  store.savePull({ ...pull, repo: 'acme/secret' }, { snapshot }, Date.now());
+  store.savePull({ ...pull, number: 9 }, { snapshot: { ...snapshot, status: 'open' } }, Date.now());
+  const read = async (query: string, token = session) => {
+    const response = await fetch(`${base}/report?${query}`, { headers: { authorization: `Bearer ${token}` } });
+    return { status: response.status, body: (await response.json()) as Record<string, any> };
+  };
+  const { status, body } = await read('repo=acme/web&number=7');
+  assert.equal(status, 200);
+  const { state, title, mergedBy, checks, reviewers } = body.report;
+  assert.deepEqual([state, title, mergedBy, checks.passed], ['merged', 'PR', 'bob', 1]);
+  assert.deepEqual(reviewers[0].score, { score: 5, total: 5 });
+  assert.equal((await read('repo=acme/web&number=9')).body.report.state, 'ready to merge');
+  for (const query of ['repo=acme/secret&number=7', 'repo=acme/web&number=8']) {
+    const hidden = await read(query);
+    assert.deepEqual([hidden.status, hidden.body.code], [404, 'no-pull']);
+  }
+  assert.equal((await read('repo=web&number=7')).status, 400);
+  assert.equal((await read('repo=acme/web&number=7', 'no-session')).status, 401);
+});
+
 test('GET /pull gives the description, the media and the files, with the head that GitHub has now', async (t) => {
   const { base, gitHub, store } = await startStatefulRelay(t);
   const comment = (body: string) => ({ user: { login: 'bob' }, body, created_at: '', updated_at: '' });
