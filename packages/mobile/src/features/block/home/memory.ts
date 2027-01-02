@@ -1,10 +1,11 @@
 import { Plan } from '../world/city';
 import { FAMILIES, type Cell } from '../world/shape';
-import { KINDS, worldOf, type Item, type World } from '../world/world';
+import { createWorld, KINDS, worldOf, type Item, type World } from '../world/world';
 
 /** The block as the person left it. */
 export interface SavedBlock {
-  version: 3;
+  /** 3: a block with the older structure. Its pieces take new places. */
+  version: 3 | 4;
   at: string;
   n: number;
   arrangement: number;
@@ -25,7 +26,7 @@ export function saveBlock(world: World, now: Date): SavedBlock {
       cells: [...cells],
     }));
   return {
-    version: 3,
+    version: 4,
     at: now.toISOString(),
     n: world.plan.n,
 
@@ -58,7 +59,7 @@ export function parseBlock(text: string | undefined): SavedBlock | undefined {
   try {
     const saved = JSON.parse(text) as SavedBlock;
     const good =
-      saved.version === 3 &&
+      (saved.version === 3 || saved.version === 4) &&
       !Number.isNaN(Date.parse(saved.at)) &&
       isCount(saved.n) &&
       saved.n > 0 &&
@@ -72,8 +73,8 @@ export function parseBlock(text: string | undefined): SavedBlock | undefined {
 }
 
 /** The block that the person left, on this screen. */
-export const restoreWorld = ({ n, arrangement, pieces }: SavedBlock, screen: World['screen']): World =>
-  worldOf(pieces, new Plan(n, arrangement), arrangement, screen);
+export const restoreWorld = ({ version, n, arrangement, pieces }: SavedBlock, screen: World['screen']): World =>
+  version === 3 ? createWorld(pieces, screen) : worldOf(pieces, new Plan(n, arrangement), arrangement, screen);
 
 const AWAY_MS = 10 * 60_000;
 

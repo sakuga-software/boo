@@ -92,6 +92,8 @@ export interface Body extends Place, Item {
   solid: number;
   /** 1 for a piece that is there, then 0 when it leaves. */
   shown: number;
+  /** From -1 to 1: 1 for the piece that the person looks at, and -1 for the others meanwhile. 0: nobody chose one. */
+  lit: number;
   leaves: boolean;
 }
 
@@ -109,6 +111,13 @@ export interface Camera {
 /** What is around the building: nothing, or an island with a garden. */
 export type Room = 'none' | 'garden';
 
+export interface Focus {
+  key: string;
+  /** In points, as `camera.y`. */
+  top: number;
+  bottom: number;
+}
+
 export interface World {
   screen: { width: number; height: number };
   plan: Plan;
@@ -117,6 +126,10 @@ export interface World {
   room: Room;
   /** How many times the person arranged the block: each time gives other places. */
   arrangement: number;
+  /** The piece that the person opened, and the part of the screen that is free for it. */
+  focus: Focus | undefined;
+  /** How much the person made the block larger with two fingers. 1: the whole block is on the screen. */
+  zoom: number;
   camera: Camera;
   aim: Camera;
   /** The block goes down a little when a piece falls on it, in points. */
@@ -173,6 +186,7 @@ const bodyOf = (item: Item, place: Place, plan: Plan): Body => ({
   fresh: 0,
   solid: item.ghost ? GHOST : 1,
   shown: 1,
+  lit: 0,
   leaves: false,
 });
 
@@ -217,12 +231,25 @@ export const worldOf = (pieces: readonly (Item & Place)[], plan: Plan, arrangeme
 function start(bodies: Body[], plan: Plan, arrangement: number, screen: World['screen']): World {
   const camera = cameraOf({ plan, bodies, screen, room: 'none' });
   camera.yaw = YAW + bestFace(bodies, plan) * QUARTER;
-  return { screen, plan, bodies, room: 'none', arrangement, camera, aim: { ...camera }, dip: 0, dipSpeed: 0 };
+  return {
+    screen,
+    plan,
+    bodies,
+    room: 'none',
+    arrangement,
+    focus: undefined,
+    zoom: 1,
+    camera,
+    aim: { ...camera },
+    dip: 0,
+    dipSpeed: 0,
+  };
 }
 
 /** The same block on a screen of another size, such as after a turn of the phone. */
 export function resizeWorld(world: World, screen: World['screen']): void {
   world.screen = screen;
+  world.zoom = 1;
   aimAtBlock(world);
   Object.assign(world.camera, { size: world.aim.size, y: world.aim.y, middle: world.aim.middle });
 }
@@ -250,8 +277,9 @@ function bestFace(bodies: readonly Body[], plan: Plan): number {
   return scores.indexOf(Math.max(...scores));
 }
 
-/** The camera goes to the face where the most pieces wait for the person. */
+/** The camera goes to the face where the most pieces wait for the person. It stays on what the person looks at. */
 export function faceWorld(world: World): void {
+  if (world.focus || world.zoom > 1) return;
   turnTo(world, bestFace(staying(world), world.plan));
 }
 
@@ -308,8 +336,58 @@ function settle(world: World): void {
 }
 
 function aimAtBlock(world: World): void {
-  const { size, y, middle } = cameraOf(world);
-  world.aim = { ...world.aim, size, y, middle };
+  const whole = cameraOf(world);
+  const { focus } = world;
+  const body = focus && staying(world).find(({ key }) => key === focus.key);
+  if (focus && body) world.aim = { ...world.aim, ...closeUp(body, focus, whole.size) };
+  else if (world.zoom === 1) world.aim = { ...world.aim, size: whole.size, y: whole.y, middle: whole.middle };
+}
+
+/** The camera in front of one piece, with its neighbors around it. */
+function closeUp({ cells }: Body, { top, bottom }: Focus, whole: number): Pick<Camera, 'size' | 'y' | 'middle'> {
+  const edge = (axis: 0 | 1 | 2) => {
+    const places = cells.map((cell) => cell[axis]);
+    return [Math.min(...places), Math.max(...places) + 1] as const;
+  };
+  const [x, y, z] = [edge(0), edge(1), edge(2)];
+  const piece = screenSize({ x, z, height: y[1] - y[0] });
+  const size = Math.max(whole, Math.min(whole * 2.6, ((bottom - top) * 0.62) / piece.height));
+  const middle: Cell = [(x[0] + x[1]) / 2, (y[0] + y[1]) / 2, (z[0] + z[1]) / 2];
+  return { size, y: (top + bottom) / 2, middle };
+}
+
+/** The camera goes to a piece, or back to the whole block. It turns only if this face does not show the piece. */
+export function focusWorld(world: World, focus: Focus | undefined): void {
+  const isSame = world.focus?.key === focus?.key;
+  world.focus = focus;
+  world.zoom = 1;
+  aimAtBlock(world);
+  const body = focus && !isSame && staying(world).find(({ key }) => key === focus.key);
+  if (!body) return;
+  const now = faceOf(world.aim.yaw);
+  const face = [now, (now + 1) % 4, (now + 3) % 4, (now + 2) % 4].find((at) => showsFrom(body, world.plan, at));
+  turnTo(world, face ?? now);
+}
+
+const MAX_ZOOM = 4;
+
+/** Two fingers make the block larger around the point between them, and move it up or down. */
+export function zoomWorld(world: World, factor: number, at: number, dy: number): void {
+  const zoom = Math.max(1, Math.min(MAX_ZOOM, world.zoom * factor));
+  const scale = zoom / world.zoom;
+  world.zoom = zoom;
+  if (zoom === 1 && !world.focus) return aimAtBlock(world);
+  const { camera, screen, bodies } = world;
+  const size = camera.size * scale;
+  const height = Math.max(1, ...bodies.flatMap(({ cells }) => cells.map((cell) => cell[1] + 1)));
+  // A part of the block always stays on the screen.
+  const half = (height * size) / 2;
+  const y = Math.max(
+    screen.height * 0.4 - half,
+    Math.min(screen.height * 0.6 + half, at + (camera.y - at) * scale + dy),
+  );
+  Object.assign(camera, { size, y });
+  Object.assign(world.aim, { size, y });
 }
 
 /**
@@ -391,6 +469,11 @@ function rebuild(world: World, items: readonly Item[]): void {
   });
 }
 
+function litOf({ focus }: World, { key }: Body): number {
+  if (!focus) return 0;
+  return focus.key === key ? 1 : -1;
+}
+
 /** Moves the world by `dt` seconds. It returns false when nothing moves any more. `calm`: no animation. */
 export function stepWorld(world: World, dt: number, calm = false, dragged = false): boolean {
   const { camera, aim } = world;
@@ -423,6 +506,7 @@ export function stepWorld(world: World, dt: number, calm = false, dragged = fals
       continue;
     }
     body.solid = toward(body.solid, body.ghost ? GHOST : 1);
+    body.lit = toward(body.lit, litOf(world, body));
     const gap = OUT[body.kind] - body.out;
     // A piece comes out only after its fall.
     if (body.drop === 0 && (Math.abs(gap) > 0.002 || Math.abs(body.outSpeed) > 0.02)) {

@@ -55,7 +55,7 @@ function middleOf({ cells }: Body): Vector {
 
 /** Writes the place of a piece in a part, so that a frame makes no new object. */
 function place(part: Part, body: Body): void {
-  const { side, out, leaves, shown, drop, from, wait, solid, fresh } = body;
+  const { side, out, leaves, shown, drop, from, wait, solid, fresh, lit } = body;
   let alpha = solid;
   if (wait > 0) alpha = 0;
   else if (leaves) alpha *= shown;
@@ -66,7 +66,7 @@ function place(part: Part, body: Body): void {
   part.scale = leaves ? 0.6 + 0.4 * shown : 1;
   if (leaves) part.middle = middleOf(body);
   part.alpha = alpha;
-  part.light = fresh * 0.18;
+  part.light = lit < 0 ? lit * 0.42 : fresh * 0.18 + lit * 0.1;
 }
 
 export function createRealmStage(gl: WebGL2RenderingContext, realm: Realm) {

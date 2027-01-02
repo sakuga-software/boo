@@ -7,14 +7,17 @@ import { STRIDE } from '../cubes/gl';
 import { countOf, meshOf } from '../cubes/mesh';
 import { pieceAt, targetsOf } from './pick';
 import { cubesOf, FAMILIES, familyOf, keyOf, SIDES, type Cell } from './shape';
+import { mergedTone } from '../skins';
 import { markFace } from './mark';
 import {
   arrangeWorld,
   createWorld,
+  focusWorld,
   itemsOf,
   stepWorld,
   syncWorld,
   turnBehind,
+  zoomWorld,
   turnWorld,
   waitingBehind,
   type Item,
@@ -160,12 +163,8 @@ test('the building has no hole to see, a roofline with steps, floors that hang, 
       const label = `${count} pieces, arrangement ${arrangement}, ground ${plan.n}`;
       assertNoOverlap(bodies);
       assert.equal(fullnessOf(bodies, plan), 1, `${label}: a hole on a side`);
-      const { sides, heart } = heightsOf(world);
+      const { sides } = heightsOf(world);
       assert.ok(Math.max(...sides) - Math.min(...sides) >= 2, `${label}: the top is flat`);
-      assert.ok(
-        mean(heart) > mean(sides) * 0.75 && mean(heart) < mean(sides) + 5,
-        `${label}: sides ${mean(sides)}, heart ${mean(heart)}`,
-      );
       const used = new Set(cellsOf(bodies));
       const hangs = bodies.flatMap(({ cells }) => cells).filter(([x, y, z]) => y > 0 && !used.has(keyOf(x, y - 1, z)));
       hanging += hangs.length > 0 ? 1 : 0;
@@ -201,7 +200,8 @@ test('the plan is the same for the same arrangement, and no floor of it is empty
             assert.equal(low.has(x, y, z), high.has(x, y, z));
             if (low.has(x, y, z)) count++;
           }
-        assert.ok(count >= n * n * 0.6, `${n}, seed ${seed}, floor ${y}: ${count} cells`);
+        assert.ok(count >= n * n * 0.25, `${n}, seed ${seed}, floor ${y}: ${count} cells`);
+        if (y < 2) assert.equal(count, n * n, `${n}, seed ${seed}: the foot of the block is not full`);
       }
     }
 });
@@ -452,7 +452,7 @@ test('a finger near a piece that waits for the person opens this piece', () => {
 
 test('the ground is larger for more pieces, up to 6 cells on a side, then the block only grows up', () => {
   const grounds = [2, 8, 20, 36, 64, 120, 400].map((count) => groundOf(Array<number>(count).fill(5)));
-  assert.deepEqual(grounds, [2, 3, 4, 5, 6, 6, 6]);
+  assert.deepEqual(grounds, [2, 3, 5, 5, 6, 6, 6]);
   const [some, many] = [createWorld(items(70), SCREEN), createWorld(items(120), SCREEN)];
   assert.deepEqual([some.plan.n, many.plan.n], [6, 6]);
   assert.ok(mean(heightsOf(many).sides) > mean(heightsOf(some).sides) * 1.4);
@@ -464,7 +464,7 @@ test('a block that lost many pieces takes a smaller ground, and stays a tower', 
     syncWorld(world, items(count));
     rest(world);
     const { sides } = heightsOf(world);
-    assert.ok(mean(sides) >= world.plan.n, `${count}: ${mean(sides)} floors on a ground of ${world.plan.n}`);
+    assert.ok(mean(sides) >= world.plan.n * 0.7, `${count}: ${mean(sides)} floors on a ground of ${world.plan.n}`);
   }
   assert.ok(world.plan.n < 5);
 });
@@ -552,4 +552,82 @@ test('a large block is fast to build and to draw', () => {
     `64 pieces: built in ${built.toFixed(0)} ms, dressed in ${dressed.toFixed(0)} ms, ${Math.round(count / 3)} triangles`,
   );
   assert.ok(built < 1_500 && dressed < 500);
+});
+
+test('the houses of a block have different heights, and its walls do not go back on the same floors', () => {
+  let [steps, lines] = [0, 0];
+  for (let seed = 0; seed < 20; seed++) {
+    const plan = new Plan(6, seed);
+    const lifts = Array.from({ length: 36 }, (_, at) => plan.lift(Math.floor(at / 6), at % 6));
+    if (Math.max(...lifts) - Math.min(...lifts) >= 3) steps++;
+    // A line around the block: two floors where each cell of the four sides changes at the same time.
+    for (let y = 3; y < 20; y++) {
+      let changes = 0;
+      for (let at = 0; at < 6; at++)
+        for (const [x, z] of [
+          [0, at],
+          [5, at],
+          [at, 0],
+          [at, 5],
+        ] as const)
+          if (plan.has(x, y, z) !== plan.has(x, y - 1, z)) changes++;
+      if (changes > 18) lines++;
+    }
+  }
+  assert.ok(steps >= 18, `${steps} blocks of 20 have houses of different heights`);
+  assert.equal(lines, 0);
+});
+
+test('the camera goes to the piece that the person opens, in the free part of the screen, and comes back', () => {
+  const world = createWorld(items(50), SCREEN);
+  rest(world);
+  const before = { ...world.camera };
+  let larger = 0;
+  for (const { key } of [...world.bodies]) {
+    focusWorld(world, { key, top: 20, bottom: 180 });
+    rest(world);
+    const seen = targetsOf(world).filter((target) => target.key === key);
+    assert.ok(seen.length > 0, `${key} is behind the block`);
+    assert.ok(world.camera.size >= before.size, `${key}: the block is smaller`);
+    if (world.camera.size > before.size * 1.3) larger++;
+    const body = world.bodies.find((one) => one.key === key)!;
+    assert.equal(body.lit, 1);
+    assert.ok(world.bodies.every((one) => one === body || one.lit === -1));
+    const heights = seen.flatMap(({ points }) => points.map(([, y]) => y));
+    assert.ok(Math.max(...heights) < 200 && Math.min(...heights) > 0, `${key} is out of the free part`);
+  }
+  assert.ok(larger > 35, `${larger} pieces of 50 are larger`);
+  focusWorld(world, undefined);
+  rest(world);
+  assert.ok(Math.abs(world.camera.size - before.size) < 0.01);
+  assert.ok(world.bodies.every(({ lit }) => lit === 0));
+});
+
+test('two fingers make the block larger around their place, in limits, and the whole block comes back', () => {
+  const world = createWorld(items(40), SCREEN);
+  rest(world);
+  const { size, y } = world.camera;
+  zoomWorld(world, 2, y, 0);
+  assert.ok(Math.abs(world.camera.size - size * 2) < 1e-6 && Math.abs(world.camera.y - y) < 1e-6);
+  zoomWorld(world, 100, y, 0);
+  assert.ok(Math.abs(world.camera.size - size * 4) < 1e-6);
+  zoomWorld(world, 1, y, 10_000);
+  const low = Math.min(...targetsOf(world).flatMap(({ points }) => points.map((point) => point[1])));
+  assert.ok(low < SCREEN.height, 'the block is out of the screen');
+  // A new list does not take the person away from what they look at.
+  syncWorld(world, items(41));
+  assert.equal(world.aim.size, size * 4);
+  zoomWorld(world, 0.001, y, 0);
+  rest(world);
+  assert.equal(world.zoom, 1);
+});
+
+test('merged pieces have tones that differ, all of them violet', () => {
+  const tones = new Set<string>();
+  for (let seed = 1; seed < 60; seed++) {
+    const [r, g, b] = mergedTone([0.37, 0.25, 0.66], seed);
+    tones.add([r, g, b].map((part) => part.toFixed(3)).join());
+    assert.ok(b > r && r > g, `${seed} is not violet`);
+  }
+  assert.ok(tones.size >= 5);
 });

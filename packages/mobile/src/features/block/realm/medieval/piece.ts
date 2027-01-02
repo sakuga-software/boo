@@ -1,4 +1,4 @@
-import { hex, type Color } from '../../skins';
+import { hex, mergedTone, type Color } from '../../skins';
 import { pick } from '../../world/city';
 import { noise, type Family } from '../../world/shape';
 import type { Body, Kind } from '../../world/world';
@@ -57,7 +57,7 @@ type Top = TopJob<Sprite, Look>;
 function lookOf({ seed, kind, pace, family }: Body): Look {
   const isDraft = kind === 'draft';
   const light = 1 + (noise(seed, 3) - 0.5) * 0.14 + { fast: 0.06, slow: -0.14, none: 0 }[pace ?? 'none'];
-  const tint = mul(TINT[kind], light);
+  const tint = mul(kind === 'merged' ? mergedTone(TINT.merged, seed) : TINT[kind], light);
   return {
     tint,
     plaster: mix(mul(tint, 1.1), WHITE, 0.14),
@@ -103,7 +103,7 @@ export const craft: Craft<Sprite, Look> = {
   scaffold: ({ pen, face, phase, left, right, body, order }) =>
     scaffold(pen, face, { phase, hasCloth: noise(body.seed, order, 64) < 0.35, left, right }, SITE),
   worksite: (pen, tops, seed) => worksite(pen, tops, seed, SITE),
-  stilts: (pen, cells, used, { wood }) => stilts(pen, cells, used, wood),
+  stilts: (pen, cells, around, { wood }) => stilts(pen, cells, around, wood),
 };
 
 function surface(job: Omit<Job, 'hasEave' | 'isFront'>): void {

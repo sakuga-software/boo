@@ -3,27 +3,36 @@ import { noise } from './shape';
 // The plan of the building: where the pieces can go, before there is any piece. It depends only on the
 // arrangement and the place, never on the count of the pieces. So a new piece never changes the floors under it.
 
-type Cut = 'corner' | 'corners' | 'side' | 'slot';
-
 /** A way to build. The arrangement takes one, so **Arrange** gives another building, not only other pieces. */
 interface Manner {
-  /** The floors of a band: each band of floors has its own ground plan. */
-  band: readonly [min: number, max: number];
-  cuts: readonly Cut[];
-  /** How much higher than the others a part of the building can be, for a ground of 6 cells. */
+  /** The largest side of a house: small ones make a village, large ones make a castle. */
+  house: number;
+  /** How much higher than the lowest house the highest one is, for a ground of 6 cells. */
   rise: number;
-  /** The high parts are towers on the corners, or any part. */
-  corners: boolean;
+  /** The floors between two changes of a wall. */
+  band: readonly [min: number, max: number];
+  /** How often a house goes back from the side of the block, from 0 to 1. */
+  back: number;
 }
 
 const MANNERS: readonly Manner[] = [
-  // Houses on houses: many small cuts.
-  { band: [2, 3], cuts: ['corner', 'slot', 'corner', 'side', 'corners'], rise: 3, corners: false },
-  // A castle: long walls, and towers on the corners.
-  { band: [3, 4], cuts: ['corners', 'slot', 'corner'], rise: 4, corners: true },
-  // Large floors that hang over narrow ones.
-  { band: [2, 4], cuts: ['side', 'corner', 'side', 'slot'], rise: 3, corners: false },
+  // A village on a hill: many small houses, each one with its height.
+  { house: 2, rise: 5, band: [2, 3], back: 0.34 },
+  // A castle: a few large towers, far from each other in height.
+  { house: 3, rise: 7, band: [2, 4], back: 0.3 },
+  // A cliff: houses that hang over the ones under them.
+  { house: 3, rise: 4, band: [1, 3], back: 0.42 },
 ];
+
+/** A part of the ground, with a height and walls of its own. */
+interface House {
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+  lift: number;
+  seed: number;
+}
 
 /** One value of a list, always the same for the same seeds. */
 export const pick = <T>(list: readonly T[], ...seeds: number[]): T => list[Math.floor(noise(...seeds) * list.length)]!;
@@ -42,29 +51,34 @@ export class Plan {
   /** The cells of each floor that show on a side. */
   private readonly sides: boolean[][] = [];
   private readonly seen = new Map<number, boolean>();
-  private readonly lifts: number[];
   private readonly manner: Manner;
-  private bands = 0;
+  private readonly houses: readonly House[];
+  /** The house of each column. */
+  private readonly owners: readonly House[];
 
   constructor(
     readonly n: number,
     readonly seed: number,
   ) {
     this.manner = pick(MANNERS, seed, 11);
-    this.lifts = this.roofline();
+    this.houses = this.parcel();
+    this.owners = Array.from({ length: n * n }, (_, column) => {
+      const [x, z] = [Math.floor(column / n), column % n];
+      return this.houses.find((house) => x >= house.x0 && x < house.x1 && z >= house.z0 && z < house.z1)!;
+    });
   }
 
   /** Is this cell a part of the building? */
   has(x: number, y: number, z: number): boolean {
     const { n } = this;
     if (x < 0 || z < 0 || y < 0 || x >= n || z >= n) return false;
-    while (this.floors.length <= y) this.addBand();
+    while (this.floors.length <= y) this.addFloor();
     return this.floors[y]![x * n + z]!;
   }
 
   /** How much higher than the lowest part this column must be. */
   lift(x: number, z: number): number {
-    return this.lifts[x * this.n + z]!;
+    return this.owners[x * this.n + z]!.lift;
   }
 
   /** The first cell of the building in this column, from a floor. */
@@ -108,67 +122,83 @@ export class Plan {
     return isFree(dx > 0 ? x + 1 : x, z + 0.5) || isFree(x + 0.5, dz > 0 ? z + 1 : z);
   }
 
-  /** A wide band comes after each narrow one: the building hangs over its narrow floors, and is no pyramid. */
-  private addBand(): void {
-    const { n, seed } = this;
-    const { band, cuts } = this.manner;
-    const at = this.bands++;
-    const count = band[0] + Math.floor(noise(seed, at, 1) * (band[1] - band[0] + 1));
-    const floor = Array<boolean>(n * n).fill(true);
-    const isNarrow = n > 2 && at % 2 === (noise(seed, 77) < 0.5 ? 0 : 1);
-    if (isNarrow) this.cut(floor, pick(cuts, seed, at, 2), at);
+  private addFloor(): void {
+    const { n } = this;
+    const y = this.floors.length;
+    const floor = Array.from({ length: n * n }, (_, column) => this.isBuilt(Math.floor(column / n), y, column % n));
     const isFull = (x: number, z: number) => x >= 0 && z >= 0 && x < n && z < n && floor[x * n + z];
-    const side = floor.map((_, column) => {
-      const [x, z] = [Math.floor(column / n), column % n];
-      return !(isFull(x - 1, z) && isFull(x + 1, z) && isFull(x, z - 1) && isFull(x, z + 1));
-    });
-    for (let index = 0; index < count; index++) {
-      this.floors.push(floor);
-      this.sides.push(side);
+    this.floors.push(floor);
+    this.sides.push(
+      floor.map((_, column) => {
+        const [x, z] = [Math.floor(column / n), column % n];
+        return !(isFull(x - 1, z) && isFull(x + 1, z) && isFull(x, z - 1) && isFull(x, z + 1));
+      }),
+    );
+  }
+
+  /**
+   * A house goes back from the side of the block on some of its floors, and comes forward on the next ones. Each side
+   * of a house has its own rhythm, so no line of floors goes around the block. The heart is always full: it holds all.
+   */
+  private isBuilt(x: number, y: number, z: number): boolean {
+    const { n } = this;
+    if (n < 3) return true;
+    const house = this.owners[x * n + z]!;
+    const isOut = (edge: number, far: number) => far < this.depth(house, edge, y);
+    return !(isOut(0, x) || isOut(1, n - 1 - x) || isOut(2, z) || isOut(3, n - 1 - z));
+  }
+
+  /** How many cells a side of a house goes back on this floor. */
+  private depth({ seed, x0, x1, z0, z1 }: House, edge: number, y: number): number {
+    const { n } = this;
+    const { band, back } = this.manner;
+    const touches = [x0 === 0, x1 === n, z0 === 0, z1 === n][edge]!;
+    // The foot of the block is wide: it holds all that hangs over it.
+    if (!touches || y < 2) return 0;
+    // A small block keeps two of its sides: it would have no floor left.
+    if (n < 4 && edge % 2 === 0) return 0;
+    let [floor, at] = [-Math.floor(noise(seed, edge, 21) * band[1]), 0];
+    while (floor <= y) floor += band[0] + Math.floor(noise(seed, edge, at++, 22) * (band[1] - band[0] + 1));
+    // Two changes of the same kind make a long wall, which is rare enough.
+    if (noise(seed, edge, at, 23) > (n > 4 ? back : back * 0.6)) return 0;
+    return n > 5 && noise(seed, edge, at, 24) < 0.16 ? 2 : 1;
+  }
+
+  /** Cuts the ground in houses, and gives each one a height that is not the one of its neighbors. */
+  private parcel(): House[] {
+    const { n, seed } = this;
+    const { house: size, rise } = this.manner;
+    const ready: Omit<House, 'lift'>[] = [];
+    const split = (x0: number, z0: number, x1: number, z1: number, id: number): void => {
+      const [wide, deep] = [x1 - x0, z1 - z0];
+      const isSmall = Math.max(wide, deep) <= size && (wide * deep <= size * size - 1 || noise(seed, id, 25) < 0.5);
+      if (isSmall || (wide < 2 && deep < 2)) {
+        ready.push({ x0, z0, x1, z1, seed: seed * 101 + id });
+        return;
+      }
+      const isAcross = wide === deep ? noise(seed, id, 26) < 0.5 : wide > deep;
+      const long = isAcross ? wide : deep;
+      const cut = Math.max(1, Math.min(long - 1, Math.round(long * (0.32 + noise(seed, id, 27) * 0.36))));
+      if (isAcross) {
+        split(x0, z0, x0 + cut, z1, id * 2);
+        split(x0 + cut, z0, x1, z1, id * 2 + 1);
+      } else {
+        split(x0, z0, x1, z0 + cut, id * 2);
+        split(x0, z0 + cut, x1, z1, id * 2 + 1);
+      }
+    };
+    split(0, 0, n, n, 1);
+    const high = (rise * n) / 6;
+    const houses: House[] = [];
+    for (const house of ready) {
+      const isNear = (other: House) =>
+        other.x0 <= house.x1 && other.x1 >= house.x0 && other.z0 <= house.z1 && other.z1 >= house.z0;
+      const near = houses.filter(isNear);
+      // Of some heights, the one that is the farthest from the neighbors.
+      const lifts = Array.from({ length: 5 }, (_, index) => Math.round(noise(house.seed, index, 28) ** 1.5 * high));
+      const gapOf = (lift: number) => Math.min(3, ...near.map((other) => Math.abs(other.lift - lift)));
+      houses.push({ ...house, lift: lifts.reduce((best, lift) => (gapOf(lift) > gapOf(best) ? lift : best)) });
     }
-  }
-
-  private cut(floor: boolean[], cut: Cut, at: number): void {
-    const { n, seed } = this;
-    const size = (index: number) => (n < 4 ? 1 : 1 + Math.floor(noise(seed, at, index) * Math.min(2, n - 3)));
-    const turn = Math.floor(noise(seed, at, 3) * 4);
-    const [wide, deep] = [size(4), size(5)];
-    const from = 1 + Math.floor(noise(seed, at, 6) * Math.max(1, n - 2 - wide));
-    for (let a = 0; a < n; a++)
-      for (let b = 0; b < n; b++) {
-        const isOut = {
-          corner: a < wide + (n > 4 ? 1 : 0) && b < deep,
-          corners: (a < wide && b < deep) || (a >= n - deep && b >= n - wide),
-          side: b < 1,
-          slot: n > 3 ? a >= from && a < from + wide + 1 && a < n - 1 && b < 1 : a === 0 && b === 0,
-        }[cut];
-        if (!isOut) continue;
-        const [x, z] = [
-          [a, b],
-          [b, n - 1 - a],
-          [n - 1 - a, n - 1 - b],
-          [n - 1 - b, a],
-        ][turn]!;
-        floor[x! * n + z!] = false;
-      }
-  }
-
-  private roofline(): number[] {
-    const { n, seed } = this;
-    const { rise, corners } = this.manner;
-    const high = Math.round((rise * n) / 6);
-    const part = (at: number, split: number) => (at < split ? 0 : 1);
-    const splits = [1, 2].map((index) => Math.max(1, Math.round(n * (0.35 + noise(seed, index, 8) * 0.3))));
-    // The four parts have four heights, from 0 to `high`.
-    const order = [0, 1, 2, 3].sort((a, b) => noise(seed, a, 9) - noise(seed, b, 9));
-    return Array.from({ length: n * n }, (_, column) => {
-      const [x, z] = [Math.floor(column / n), column % n];
-      if (corners && n > 3) {
-        const edge = (at: number) => at < 2 || at >= n - 2;
-        const tower = order[part(x, n / 2) * 2 + part(z, n / 2)]!;
-        return edge(x) && edge(z) && tower > 0 ? Math.round((high * (tower + 1)) / 4) : 0;
-      }
-      return Math.round((high * order[part(x, splits[0]!) * 2 + part(z, splits[1]!)]!) / 3);
-    });
+    return houses;
   }
 }

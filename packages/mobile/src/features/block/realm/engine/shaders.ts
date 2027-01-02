@@ -307,7 +307,9 @@ void main() {
     c = mix(c, lit, clamp(k, 0., 1.) * .92);
     em = warm * mix(vec3(.85), vec3(1., .66, .32), uWarm) * k * .5 * a;
   }
-  c += (1. - c) * uLight;
+  // The light of a piece that is not the chosen one is negative: it is darker.
+  c = uLight < 0. ? c * (1. + uLight) : c + (1. - c) * uLight;
+  em *= 1. + min(uLight, 0.);
   float f = (1. - smoothstep(uBase - 6., uBase - 1.2, vAt.y));
   c = mix(c, uFog, f * .96);
   ink *= 1. - f;

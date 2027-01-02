@@ -1,7 +1,7 @@
 import type { Renderer } from './gl';
 import { meshOf } from './mesh';
 import { keyOf } from '../world/shape';
-import type { Color } from '../skins';
+import { mergedTone, type Color } from '../skins';
 import type { Body, Kind, World } from '../world/world';
 
 // Puts the world in the graphics chip. The shapes change only when the block changes, not when it turns or falls.
@@ -43,10 +43,17 @@ export function createStage(renderer: Renderer) {
           bodies.filter((body) => !body.leaves).flatMap((body) => body.cells.map((cell) => keyOf(...cell))),
         );
         const used = (x: number, y: number, z: number) => cells.has(keyOf(x, y, z));
-        renderer.setMeshes(bodies.map((body) => meshOf(body, colors[body.kind], { used, plan })));
+        renderer.setMeshes(
+          bodies.map((body) =>
+            meshOf(body, body.kind === 'merged' ? mergedTone(colors.merged, body.seed) : colors[body.kind], {
+              used,
+              plan,
+            }),
+          ),
+        );
       }
       const states = bodies.map((body) => {
-        const { side, out, leaves, shown, drop, from, wait, solid, fresh } = body;
+        const { side, out, leaves, shown, drop, from, wait, solid, fresh, lit } = body;
         let alpha = solid;
         if (wait > 0) alpha = 0;
         else if (leaves) alpha *= shown;
@@ -57,7 +64,7 @@ export function createStage(renderer: Renderer) {
           scale: leaves ? 0.6 + 0.4 * shown : 1,
           middle: middleOf(body),
           alpha,
-          light: fresh * 0.3,
+          light: lit < 0 ? lit * 0.5 : fresh * 0.3 + lit * 0.12,
         };
       });
       const { yaw, pitch, size, y, middle } = camera;

@@ -74,7 +74,7 @@ void main() {
     float d = near.x < R && near.y < R ? R - length(R - near) : min(near.x, near.y);
     base = mix(uLine, base, smoothstep(0.04 - uPixel, 0.04 + uPixel, d));
   }
-  base += (1.0 - base) * uLight;
+  base = uLight < 0.0 ? base * (1.0 + uLight) : base + (1.0 - base) * uLight;
   color = vec4(base * uAlpha, uAlpha);
 }`;
 

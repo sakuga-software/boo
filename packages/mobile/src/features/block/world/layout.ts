@@ -48,10 +48,10 @@ export function cellSize(extent: Extent, screen: { width: number; height: number
 export const MAX_GROUND = 6;
 const MIN_GROUND = 2;
 /** How many times the block can be higher than wide before it needs a larger ground. */
-export const SLIM = 2.5;
+export const SLIM = 1.9;
 
 /** The part of the ground that a floor of the plan has, as a mean. */
-const FULL_PLAN = 0.85;
+const FULL_PLAN = 0.8;
 
 /** The side of the ground for pieces of these sizes: the smallest one where the tower is not too slim. */
 export function groundOf(sizes: readonly number[]): number {

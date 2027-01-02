@@ -17,12 +17,15 @@ import {
   createWorld,
   dressWorld,
   faceWorld,
+  focusWorld,
   resizeWorld,
   stepWorld,
   syncWorld,
   turnBehind,
   turnWorld,
   waitingBehind,
+  zoomWorld,
+  type Focus,
   type Item,
   type Kind,
   type World,
@@ -100,6 +103,8 @@ interface Engine {
   /** The phone asks for less motion. */
   calm: boolean;
   finger: Point;
+  /** Two fingers are on the block: how far they are from each other, and the height of the point between them. */
+  pinch: { apart: number; y: number } | undefined;
   arrangement: number;
   skin: Skin;
   /** The view is on the screen: after that, its graphics context is gone. */
@@ -147,7 +152,7 @@ function paint(state: Engine, world: World, isStill: boolean): Rest {
       isStill,
     });
   } else {
-    chip.stage.draw(world, COLORS[inset === 0 ? state.scheme : 'dark'], pixels, inset);
+    chip.stage.draw(world, COLORS[state.skin === 'plain' ? state.scheme : 'dark'], pixels, inset);
   }
   // `getError` waits for the chip. Without it, a slow chip gets frames faster than it draws them, and the screen is late.
   chip.gl.getError();
@@ -167,6 +172,7 @@ export function BlockView({
   label,
   palette,
   onOpen,
+  focus,
   onHold,
   arrangement,
   skin,
@@ -183,7 +189,10 @@ export function BlockView({
   height: number;
   label: string;
   palette: Palette;
-  onOpen: (key: string) => void;
+  /** A tap on a piece, or beside the block. */
+  onOpen: (key: string | undefined) => void;
+  /** The piece that the person opened: the camera goes to it. */
+  focus: Focus | undefined;
   /** The finger is on the block: the page must not scroll under it. */
   onHold: (held: boolean) => void;
   /** A new number builds the block again, at other places. */
@@ -219,6 +228,7 @@ export function BlockView({
     dragged: false,
     calm: false,
     finger: [0, 0],
+    pinch: undefined,
     arrangement: 0,
     skin,
     isOpen: true,
@@ -329,6 +339,14 @@ export function BlockView({
     run();
   }, [palette, now, inset, isSeen, run]);
 
+  const { key: focusKey, top: focusTop = 0, bottom: focusBottom = 0 } = focus ?? {};
+  useEffect(() => {
+    const { world } = engine.current;
+    if (!world) return;
+    focusWorld(world, focusKey === undefined ? undefined : { key: focusKey, top: focusTop, bottom: focusBottom });
+    run();
+  }, [focusKey, focusTop, focusBottom, run]);
+
   // The block keeps its look until the picture of the next skin is ready.
   useEffect(() => {
     const state = engine.current;
@@ -374,8 +392,26 @@ export function BlockView({
     clearTimeout(engine.current.timer);
     onHold(true);
   };
+  const pinch = (touches: GestureResponderEvent['nativeEvent']['touches']) => {
+    const state = engine.current;
+    const [a, b] = [touches[0]!, touches[1]!];
+    const next = { apart: Math.hypot(a.pageX - b.pageX, a.pageY - b.pageY), y: (a.locationY + b.locationY) / 2 };
+    const { pinch: before, world } = state;
+    state.pinch = next;
+    state.dragged = true;
+    if (!before || !world || before.apart < 1) return;
+    zoomWorld(world, next.apart / before.apart, next.y - state.inset, next.y - before.y);
+    run();
+  };
   const move = ({ nativeEvent }: GestureResponderEvent) => {
     const state = engine.current;
+    if (nativeEvent.touches.length > 1) return pinch(nativeEvent.touches);
+    // The finger that stays after a pinch starts a new move: the block must not jump to it.
+    if (state.pinch) {
+      state.pinch = undefined;
+      state.finger = [nativeEvent.pageX, nativeEvent.pageY];
+      return;
+    }
     const [dx, dy] = [nativeEvent.pageX - state.finger[0], nativeEvent.pageY - state.finger[1]];
     if (!state.world || (!state.dragged && Math.hypot(dx, dy) < TAP)) return;
     state.dragged = true;
@@ -395,6 +431,7 @@ export function BlockView({
   const end = ({ nativeEvent }: GestureResponderEvent) => {
     const wasDragged = engine.current.dragged;
     engine.current.dragged = false;
+    engine.current.pinch = undefined;
     onHold(false);
     run();
     faceLater();
@@ -402,10 +439,11 @@ export function BlockView({
     // The block is where the last frame drew it, also while the header changes its height.
     const { world, inset: drawn } = engine.current;
     const key = world && pieceAt(targetsOf(world), [nativeEvent.locationX, nativeEvent.locationY - drawn]);
-    if (key) onOpen(key);
+    onOpen(key || undefined);
   };
   const cancel = () => {
     engine.current.dragged = false;
+    engine.current.pinch = undefined;
     onHold(false);
     run();
     faceLater();
@@ -422,7 +460,7 @@ export function BlockView({
 
   const on = painted === 'plain' ? palette : PALETTES.dark;
   return (
-    <View style={[{ width, height: height + inset }, inset > 0 && { backgroundColor: EARLY_SKY }]}>
+    <View style={[{ width, height: height + inset }, skin !== 'plain' && { backgroundColor: EARLY_SKY }]}>
       <View
         accessible
         accessibilityRole="image"
@@ -438,7 +476,7 @@ export function BlockView({
       >
         <GLView pointerEvents="none" style={StyleSheet.absoluteFill} msaaSamples={SAMPLES} onContextCreate={openChip} />
       </View>
-      {behind > 0 ? (
+      {behind > 0 && !focus ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Turn the block: ${behind} more behind`}
@@ -446,7 +484,7 @@ export function BlockView({
           style={({ pressed }) => [
             styles.behind,
             painted !== 'plain' && styles.chip,
-            inset > 0 && { top: inset },
+            { top: inset },
             pressed && styles.pressed,
           ]}
         >

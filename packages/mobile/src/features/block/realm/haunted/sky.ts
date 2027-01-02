@@ -1,6 +1,6 @@
 import { hex } from '../../skins';
 import type { View } from '../engine/backdrop';
-import { flock, sceneryBehind, sceneryInFront, type Scenery } from '../engine/landscape';
+import { sceneryBehind, sceneryInFront, type Scenery } from '../engine/landscape';
 import { AIR, type Card, type Mood } from '../engine/painter';
 import type { Day, Season } from '../engine/weather';
 import { atlas, type Leaves } from './look';
@@ -102,18 +102,6 @@ const SCENERY: Scenery = {
   clouds: 0.86,
 };
 
-export const behindOf = (view: View, mood: Mood): Card[] => [
-  ...sceneryBehind(view, mood, SCENERY),
-  ...flock(view, {
-    picture: atlas.pictures.bat,
-    count: 11,
-    speed: 20,
-    high: 0.24,
-    size: 0.052,
-    flap: [0.55, 2.4],
-    order: 'swarm',
-    tint: [0.5, 0.55, 0.52],
-  }),
-];
+export const behindOf = (view: View, mood: Mood): Card[] => sceneryBehind(view, mood, SCENERY);
 
 export const inFrontOf = (view: View, mood: Mood): Card[] => sceneryInFront(view, mood, SCENERY);
