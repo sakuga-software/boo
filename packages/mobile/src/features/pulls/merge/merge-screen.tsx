@@ -198,7 +198,7 @@ export function MergeScreen() {
                 >
                   <Icon name={rule.ok ? 'check' : 'x'} size={12} color={color} strokeWidth={3.2} />
                 </View>
-                <Label size={14} color={palette.text} style={styles.grow} lines={2}>
+                <Label size={14} color={palette.text} style={styles.ruleLabel} lines={2}>
                   {rule.label}
                 </Label>
                 {rule.score ? (
@@ -208,7 +208,7 @@ export function MergeScreen() {
                   <AvatarBadge palette={palette} avatar={accountAvatar(rule.approver, palette.scheme)} size={20} />
                 ) : null}
                 {rule.value ? (
-                  <Label size={13} color={palette.muted}>
+                  <Label size={13} color={palette.muted} style={styles.ruleValue}>
                     {rule.value}
                   </Label>
                 ) : null}
@@ -340,6 +340,8 @@ const styles = StyleSheet.create({
   titlesCentered: { gap: 2, alignItems: 'center' },
   rules: { gap: 8 },
   rule: { minHeight: 22, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  ruleLabel: { flexGrow: 1, flexShrink: 0, maxWidth: '62%' },
+  ruleValue: { flexShrink: 1 },
   ruleMark: { width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   switchRow: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 12 },
   actions: { gap: 8 },
