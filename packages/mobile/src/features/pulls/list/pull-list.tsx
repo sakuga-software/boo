@@ -1,7 +1,7 @@
 import type { PullRequestReport } from '@sakuga-software/boo-core/report';
 import { useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Icon } from '@/ui/icon';
 import { Card, GroupTitle, Label } from '@/ui/kit';
 import { useNow } from '@/ui/use-now';
@@ -42,6 +42,8 @@ function Groups({ view }: { view: Extract<ListView, { at: Date }> }) {
   const router = useRouter();
   const { pulls, refresh } = usePullsContext();
   const now = useNow();
+  // Three tiles side by side have no room for the words of a large text.
+  const wraps = useWindowDimensions().fontScale > 1.3;
   const scroll = useRef<ScrollView>(null);
   const [offsets, setOffsets] = useState<Partial<Record<Section, number>>>({});
 
@@ -128,6 +130,7 @@ function Groups({ view }: { view: Extract<ListView, { at: Date }> }) {
             onPress={() => scroll.current?.scrollTo({ y: offsets[group] ?? 0, animated: true })}
             style={({ pressed }) => [
               styles.tile,
+              wraps && styles.wide,
               { backgroundColor: palette.surface, boxShadow: palette.cardShadow },
               pressed && styles.pressed,
             ]}
@@ -181,7 +184,8 @@ function Groups({ view }: { view: Extract<ListView, { at: Date }> }) {
 }
 
 const styles = StyleSheet.create({
-  tiles: { flexDirection: 'row', gap: 6, paddingHorizontal: 16, paddingBottom: 12 },
+  tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: 16, paddingBottom: 12 },
+  wide: { flex: 0, flexGrow: 1, flexBasis: 'auto' },
   tile: {
     flex: 1,
     minHeight: 44,
