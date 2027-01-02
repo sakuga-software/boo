@@ -140,6 +140,15 @@ export function rerunProgress(action: PullAction, report: PullRequestReport, now
   const going = { icon: 'reviewing', tone: 'cyan', busy: true, github: false } as const;
   const { result } = action;
   if (!result) return { ...going, title: `Asking GitHub to run ${what} again` };
+  if (result.status === 'github')
+    return {
+      icon: 'external',
+      tone: 'gray',
+      title: `Run ${what} again on GitHub`,
+      detail: result.message,
+      busy: false,
+      github: true,
+    };
   if (result.status !== 'done')
     return {
       icon: 'x',
@@ -177,7 +186,9 @@ export function rerunProgress(action: PullAction, report: PullRequestReport, now
   }
   if (unfinished.length > 0 || fresh.length < names.length) {
     const started = unfinished.find(({ state, startedAt }) => state === 'running' && startedAt)?.startedAt;
-    const time = started ? `For ${formatDuration(now.getTime() - Date.parse(started))}` : 'It waits for a free machine';
+    const ran = started ? now.getTime() - Date.parse(started) : undefined;
+    let time = 'It waits for a free machine';
+    if (ran !== undefined) time = ran < 30_000 ? 'It just started' : `For ${formatDuration(ran)}`;
     const ended = fresh.length - unfinished.length;
     const count = names.length > 1 ? `${ended} of ${names.length} ended` : undefined;
     return { ...going, title: `Running ${what} again`, detail: part ?? [count, time].filter(Boolean).join(' · ') };
@@ -219,7 +230,8 @@ export function askLine(
   const last = askStateOf(reviewer)?.last ?? undefined;
   const asks = reviewer.mark === 'requested' || reviewer.mark === 'reviewing';
   if (action && !action.result) return { words: 'asking…', tone: 'cyan', busy: true };
-  if (action?.result && action.result.status !== 'done' && !asks)
+  if (action?.result?.status === 'github' && !asks) return { words: action.result.message, tone: 'gray', busy: false };
+  if (action?.result?.status === 'failed' && !asks)
     return { words: `not asked · ${action.result.message}`, tone: 'red', busy: false };
   if (reviewer.onHead || asks) return undefined;
   if (last?.outcome === 'acknowledged') return { words: 'it reads the new commit', tone: 'cyan', busy: true };

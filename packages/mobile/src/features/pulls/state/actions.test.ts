@@ -100,6 +100,11 @@ test('a rerun that never starts, a new commit and a refusal end the wait', () =>
   assert.deepEqual(progress(failing, refused), ['Could not run e2e again', false, 'red']);
 });
 
+test('an action that GitHub must do is not a failure', () => {
+  const sent = rerun({ result: { status: 'github', message: 'This relay is too old to do it: use GitHub' } });
+  assert.deepEqual(progress([job('e2e (chrome)', 'failing', OLD)], sent), ['Run e2e again on GitHub', false, 'gray']);
+});
+
 test('a rerun of several jobs ends when each one ends', () => {
   const two = rerun({ before: { 'CI/e2e': OLD, 'CI/unit': OLD }, result: { status: 'done', jobs: ['e2e', 'unit'] } });
   const of = (a: ReportJob, b: ReportJob) => progress([a, b], two)[0];
