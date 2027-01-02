@@ -110,7 +110,10 @@ The first tab shows all the pull requests as one block (`src/features/block`), a
 - **The merged pieces stay** (`merged.ts`), from the history of the relay (`GET /state/day`): the 7 last days, and at most
   about 64 pieces in all, so that a finger can still touch them. The oldest merges leave first, by groups of 12: one by
   one, each new piece would make the block fall. In a new block, they are the base, and the open pull requests are on them.
-  A merge moves nothing: the piece changes its color.
+  A merge moves no piece to another place.
+- **A merge is a moment.** The piece comes out, goes home in the building with a flash, and has the color of a merge after it. A
+  violet light goes from it through the block. The block turns to a merge that is behind, then comes back. What changes while
+  the person cannot see the block (another screen, a scroll) waits, and plays when they come back.
 - **A bad network breaks nothing.** While the phone does not have the 7 days of the history, no piece leaves the block.
   It tries again every 30 seconds.
 - **The block has a memory** (`memory.ts`). The phone keeps the place of each piece in a file for each login. At the next start,
