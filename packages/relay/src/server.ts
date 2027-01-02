@@ -4,8 +4,10 @@ import { addDays, held, instantOf } from '@sakuga-software/boo-core/quiet';
 import { mediaOf, type PullReading } from '@sakuga-software/boo-core/reading';
 import { parseSettings, resolveRepos } from '@sakuga-software/boo-core/settings';
 import { Access, SessionExpired } from './access.js';
+import { createActions, MAX_ACTION_BYTES, withAsks } from './actions.js';
 import { changesAccess, changesOf } from './events.js';
 import { GitHubError, type GitHubApi, type MergeMethod } from './github.js';
+import { HttpError, json, parseJson, readBody } from './http.js';
 import { Hub, type RelayEvent, type Subscriber } from './hub.js';
 import type { Session, SessionStore } from './sessions.js';
 import { PUSH_TOKEN, PushNotifier, type PushOptions } from './push.js';
@@ -37,28 +39,12 @@ export interface RelayOptions {
 const MAX_SETTINGS_BYTES = 256 * 1024;
 const ORG = /^[a-z\d](?:[a-z\d-]{0,38})$/i;
 
-// A merge request is some tens of bytes.
-const MAX_MERGE_BYTES = 4 * 1024;
 const MERGE_METHODS: readonly MergeMethod[] = ['squash', 'merge', 'rebase'];
 const REPO = /^[\w.-]+\/[\w.-]+$/;
 const SHA = /^[0-9a-f]{40}$/i;
 
 // A push token is some tens of bytes.
 const MAX_DEVICE_BYTES = 4 * 1024;
-
-// GitHub caps a webhook payload at 25 MB.
-const MAX_BODY_BYTES = 26 * 1024 * 1024;
-
-class HttpError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-    /** A code for the client, beside the message: `no-write` for an App with no write permission. */
-    readonly code?: string,
-  ) {
-    super(message);
-  }
-}
 
 export function createRelay(options: RelayOptions) {
   const { gitHub, store, webhookSecret, clientId, appSlug, heartbeatMs = 25_000 } = options;
@@ -75,6 +61,15 @@ export function createRelay(options: RelayOptions) {
           access,
         })
       : undefined;
+
+  const actions =
+    options.state &&
+    createActions({
+      gitHub,
+      access,
+      ...options.state,
+      now: options.now ?? Date.now,
+    });
 
   /** Reads the access of the stream again if it is stale. A session that expired ends the stream. */
   function checkAccess(response: ServerResponse, session: Session): void {
@@ -138,6 +133,11 @@ export function createRelay(options: RelayOptions) {
     return options.state;
   }
 
+  function actionsOf(): NonNullable<typeof actions> {
+    stateOf();
+    return actions!;
+  }
+
   function onGetSettings(session: Session, response: ServerResponse): void {
     const config = stateOf().store.config(session.user.login);
     json(response, 200, config ?? { org: '', settings: parseSettings(undefined) });
@@ -195,7 +195,7 @@ export function createRelay(options: RelayOptions) {
    * makes GitHub refuse the merge.
    */
   async function onMerge(request: IncomingMessage, response: ServerResponse, session: Session): Promise<void> {
-    const body = parseJson<Record<string, unknown>>(await readBody(request, MAX_MERGE_BYTES));
+    const body = parseJson<Record<string, unknown>>(await readBody(request, MAX_ACTION_BYTES));
     const { repo, number, method, deleteBranch, sha } = typeof body === 'object' && body !== null ? body : {};
     if (typeof repo !== 'string' || !REPO.test(repo)) throw new HttpError(400, 'repo must be "owner/name"');
     if (typeof number !== 'number' || !Number.isInteger(number) || number < 1)
@@ -245,10 +245,11 @@ export function createRelay(options: RelayOptions) {
    * reads through the App now.
    */
   async function onGetState(session: Session, response: ServerResponse): Promise<void> {
-    const { reports } = stateOf();
+    const { reports, store: state } = stateOf();
     const repos = await access.repos(session);
+    const readable = readableReports(reports.get(session.user.login), repos);
     response.setHeader('cache-control', 'no-store');
-    json(response, 200, readableReports(reports.get(session.user.login), repos));
+    json(response, 200, withAsks(readable, session.user.login, state, new Date((options.now ?? Date.now)())));
   }
 
   /**
@@ -551,6 +552,22 @@ export function createRelay(options: RelayOptions) {
         return onPutSettings(request, response, authenticate(request));
       case 'POST /merge':
         return onMerge(request, response, authenticate(request));
+      case 'POST /rerun': {
+        const session = authenticate(request);
+        return json(
+          response,
+          202,
+          await actionsOf().rerun(session, parseJson(await readBody(request, MAX_ACTION_BYTES))),
+        );
+      }
+      case 'POST /ask': {
+        const session = authenticate(request);
+        return json(
+          response,
+          202,
+          await actionsOf().ask(session, parseJson(await readBody(request, MAX_ACTION_BYTES))),
+        );
+      }
       case 'POST /devices':
         return onPostDevice(request, response, authenticate(request));
       case 'DELETE /devices': {
@@ -612,26 +629,3 @@ const header = (request: IncomingMessage, name: string): string | undefined => {
   const value = request.headers[name];
   return Array.isArray(value) ? value[0] : value;
 };
-
-function json(response: ServerResponse, status: number, body: unknown): void {
-  response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
-}
-
-function parseJson<T>(body: Buffer): T {
-  try {
-    return JSON.parse(body.toString('utf8') || '{}') as T;
-  } catch {
-    throw new HttpError(400, 'The body is not valid JSON');
-  }
-}
-
-async function readBody(request: IncomingMessage, maxBytes = MAX_BODY_BYTES): Promise<Buffer> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of request as AsyncIterable<Buffer>) {
-    size += chunk.length;
-    if (size > maxBytes) throw new HttpError(413, 'The body is too large');
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks);
-}

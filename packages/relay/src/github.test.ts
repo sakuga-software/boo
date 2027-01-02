@@ -75,8 +75,24 @@ test('the repositories of a user come from each installation, page by page', asy
       return {
         body: {
           installations: [
-            { id: 1, account: { login: 'acme' }, permissions: { contents: 'write', pull_requests: 'write' } },
-            { id: 2, account: { login: 'alice' }, permissions: { contents: 'read', pull_requests: 'write' } },
+            {
+              id: 1,
+              account: { login: 'acme' },
+              permissions: {
+                contents: 'write',
+                pull_requests: 'write',
+                actions: 'read',
+              },
+            },
+            {
+              id: 2,
+              account: { login: 'alice' },
+              permissions: {
+                contents: 'read',
+                pull_requests: 'write',
+                actions: 'write',
+              },
+            },
           ],
         },
       };
@@ -91,8 +107,8 @@ test('the repositories of a user come from each installation, page by page', asy
   assert.ok(repos.includes('alice/dotfiles'));
   assert.ok(calls.every((call) => call.headers.authorization === 'Bearer ghu_ok'));
   assert.deepEqual(await gitHub.installations('ghu_ok'), [
-    { id: 1, account: 'acme', canMerge: true },
-    { id: 2, account: 'alice', canMerge: false },
+    { id: 1, account: 'acme', canMerge: true, canRerun: false, canAsk: true },
+    { id: 2, account: 'alice', canMerge: false, canRerun: true, canAsk: true },
   ]);
 });
 
@@ -170,4 +186,36 @@ test('the files stop at the limit, and the patches at their total size', async (
   assert.equal(files.length, MAX_FILES);
   assert.equal(more, true);
   assert.deepEqual([files[299]!.patch, files[299]!.cut], [null, true]);
+});
+
+test('the actions of the phone call GitHub with the token of the user', async () => {
+  const { calls, fetchFn } = fakeFetch(({ method }) =>
+    method === 'GET' ? { body: { permissions: { pull: true, push: true } } } : { status: 201, body: {} },
+  );
+  const gitHub = gitHubApi(app, fetchFn);
+  assert.equal(await gitHub.canWrite('ghu_ok', 'acme/web'), true);
+  await gitHub.rerunFailedJobs('ghu_ok', 'acme/web', 42);
+  await gitHub.requestReview('ghu_ok', 'acme/web', 7, 'bob');
+  await gitHub.comment('ghu_ok', 'acme/web', 7, '@kento-review review');
+  assert.deepEqual(
+    calls.map(({ method, url }) => `${method} ${new URL(url).pathname}`),
+    [
+      'GET /repos/acme/web',
+      'POST /repos/acme/web/actions/runs/42/rerun-failed-jobs',
+      'POST /repos/acme/web/pulls/7/requested_reviewers',
+      'POST /repos/acme/web/issues/7/comments',
+    ],
+  );
+  assert.deepEqual(
+    calls.slice(2).map(({ body }) => body),
+    [{ reviewers: ['bob'] }, { body: '@kento-review review' }],
+  );
+  assert.ok(calls.every((call) => call.headers.authorization === 'Bearer ghu_ok'));
+});
+
+test('a user that only reads, and an answer with no rights, cannot write', async () => {
+  for (const body of [{ permissions: { pull: true, triage: true, push: false } }, {}]) {
+    const gitHub = gitHubApi(app, fakeFetch(() => ({ body })).fetchFn);
+    assert.equal(await gitHub.canWrite('ghu_ok', 'acme/web'), false);
+  }
 });
