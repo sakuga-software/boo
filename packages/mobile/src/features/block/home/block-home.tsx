@@ -167,9 +167,11 @@ function Block({
     }
     const report = reports.find((item) => reportKey(item) === key);
     if (report) return show(report);
-    // The relay has no more details of a pull request that left its list: its day has the most.
     const merge = merges.get(key);
-    if (merge) router.push({ pathname: '/day/[date]', params: { date: dateOf(new Date(merge.mergedAt)) } });
+    if (!merge) return;
+    const params = { ...routeOf(merge), mergedAt: merge.mergedAt };
+    if (opened) router.setParams(params);
+    else router.push({ pathname: '/pull/[owner]/[repo]/[number]', params });
   };
   // The sky of a skin is dark in both schemes.
   const on = skin === 'plain' ? palette : PALETTES.dark;

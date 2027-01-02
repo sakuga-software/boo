@@ -2,10 +2,12 @@ import { agentName } from '@sakuga-software/boo-core/agents';
 import type { PullRequestReport } from '@sakuga-software/boo-core/report';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useState, type ReactNode } from 'react';
-import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { blockersOf, mainAction, targetUrl, type Blocker, type Target } from './blockers';
 import { detailSections } from './detail';
+import { LeftSheet } from './left-sheet';
+import { useLeftPull } from './use-left-pull';
 import { JobCells } from '../jobs/job-cells';
 import { jobsOf, jobsTone, jobsWords, type ReportJob } from '../jobs/jobs';
 import { usePullsContext } from '../state/pulls-context';
@@ -254,6 +256,12 @@ function Checks({ report, palette, onOpen }: { report: PullRequestReport; palett
   );
 }
 
+/** The bar of the main button, under the content of the sheet. */
+function Bar({ palette, bottom, children }: { palette: Palette; bottom: number; children: ReactNode }) {
+  const colors = { backgroundColor: palette.bar, borderTopColor: palette.barLine };
+  return <View style={[styles.bar, colors, { paddingBottom: Math.max(bottom, 12) }]}>{children}</View>;
+}
+
 // The details of one pull request: what blocks its merge, its agent, its reviewers and its checks.
 export function PullScreen() {
   const palette = usePalette();
@@ -261,13 +269,29 @@ export function PullScreen() {
   const insets = useSafeAreaInsets();
   const relay = useRelayContext();
   const { pulls, refresh } = usePullsContext();
-  const { owner, repo, number } = useLocalSearchParams<{ owner: string; repo: string; number: string }>();
+  const { owner, repo, number, mergedAt } = useLocalSearchParams<{
+    owner: string;
+    repo: string;
+    number: string;
+    /** The block knows when a pull request that left the list was merged. */
+    mergedAt?: string;
+  }>();
   const [failedToOpen, setFailedToOpen] = useState<string>();
   const now = useNow();
+  const listed = pulls.state?.reports.find(
+    (item) => item.repo.toLowerCase() === `${owner}/${repo}`.toLowerCase() && String(item.number) === number,
+  );
+  const past = useLeftPull(
+    `${owner}/${repo}`,
+    Number(number),
+    listed,
+    !pulls.loading || pulls.state !== undefined,
+    mergedAt,
+  );
   if (relay.state.status !== 'signedIn') return <Redirect href="/" />;
 
   const reports = pulls.state?.reports ?? [];
-  const report = reports.find((item) => item.repo === `${owner}/${repo}` && String(item.number) === number);
+  const report = listed;
   const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
   const openUrl = (url: string) =>
     void Linking.openURL(url).then(
@@ -278,12 +302,26 @@ export function PullScreen() {
 
   let body: ReactNode;
   let bar: ReactNode = null;
-  if (!report || !pulls.state)
-    body = (
-      <Label size={16} color={palette.text} lines={3} style={styles.missing}>
-        {`${owner}/${repo}#${number} is no longer in the list of the relay.`}
-      </Label>
+  if (past.pull) {
+    const { pull } = past;
+    const github = () => openUrl(pull.url);
+    const route = { owner: owner!, repo: repo!, number: number! };
+    const isRead = pull.state === 'merged';
+    body = <LeftSheet state={{ ...past, pull }} palette={palette} now={now} onGitHub={github} onClose={back} />;
+    bar = (
+      <Bar palette={palette} bottom={insets.bottom}>
+        <BigButton
+          label={isRead ? 'Read the change' : 'View on GitHub'}
+          icon={isRead ? 'eye' : 'external'}
+          onPress={() =>
+            isRead ? router.push({ pathname: '/read/[owner]/[repo]/[number]', params: route }) : github()
+          }
+          bg={palette.accent}
+          fg={palette.onAccent}
+        />
+      </Bar>
     );
+  } else if (!report || !pulls.state) body = <ActivityIndicator color={palette.muted} style={styles.missing} />;
   else {
     const at = new Date(pulls.state.at);
     const glyph = stateGlyph(report);
@@ -478,14 +516,9 @@ export function PullScreen() {
         </>
       );
     bar = (
-      <View
-        style={[
-          styles.bar,
-          { paddingBottom: Math.max(insets.bottom, 12), backgroundColor: palette.bar, borderTopColor: palette.barLine },
-        ]}
-      >
+      <Bar palette={palette} bottom={insets.bottom}>
         {buttons}
-      </View>
+      </Bar>
     );
   }
 
@@ -570,7 +603,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     borderTopWidth: StyleSheet.hairlineWidth * 2,
   },
-  missing: { padding: 24, textAlign: 'center' },
+  missing: { padding: 24 },
   inline: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   grow: { flex: 1, minWidth: 0 },
   shrink: { flexShrink: 1 },
