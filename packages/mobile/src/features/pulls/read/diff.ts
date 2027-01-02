@@ -74,5 +74,7 @@ export function diffRows(patch: string): DiffRow[] {
     outdent(rows);
     markPairs(rows);
   }
-  return hunks.flat();
+  const rows = hunks.flat();
+  // Nothing is before the first lines: a mark that says nothing only takes their place.
+  return rows[0]?.kind === 'hunk' && !rows[0].text ? rows.slice(1) : rows;
 }

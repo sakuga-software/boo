@@ -23,8 +23,8 @@ export const FileHeader = memo(function FileHeader({
 }: {
   section: FileSection;
   palette: Palette;
-  /** `top`: where the name is on the screen. */
-  onPress: (path: string, top: number) => void;
+  /** `y`: where the finger is on the screen. */
+  onPress: (path: string, y: number) => void;
 }) {
   const slash = file.path.lastIndexOf('/');
   const folder = file.path.slice(0, Math.max(0, slash));
@@ -37,7 +37,7 @@ export const FileHeader = memo(function FileHeader({
         .filter(Boolean)
         .join(', ')}
       accessibilityHint={folded ? 'Opens the file' : 'Folds the file'}
-      onPress={({ nativeEvent }) => onPress(file.path, nativeEvent.pageY - nativeEvent.locationY)}
+      onPress={({ nativeEvent }) => onPress(file.path, nativeEvent.pageY)}
       style={[styles.header, { backgroundColor: palette.surface2, borderColor: palette.barLine }]}
     >
       <View style={folded ? undefined : styles.turned}>

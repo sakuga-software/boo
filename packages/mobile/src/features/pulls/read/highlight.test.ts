@@ -62,14 +62,14 @@ test('the colors never change the text, also when a line has a changed part', ()
       rows.map(({ text }) => text),
     );
     assert.equal(
-      spans[4]!
+      spans[3]!
         .filter(({ changed }) => changed)
         .map(({ text }) => text)
         .join(''),
       'palette.surface',
     );
   }
-  assert.equal(spansOf(diffRows(patch), 'typescript')[1]![0]!.ink, 'comment');
+  assert.equal(spansOf(diffRows(patch), 'typescript')[0]![0]!.ink, 'comment');
 });
 
 test('a removed line does not change the colors of the lines after it', () => {

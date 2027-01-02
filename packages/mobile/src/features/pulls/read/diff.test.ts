@@ -35,5 +35,6 @@ test('a changed line shows the full words that changed', () => {
 test('lines that are not the same line get no mark', () => {
   assert.deepEqual(marked('-const a = 1;\n+export function b() {}'), [undefined, undefined]);
   assert.deepEqual(marked('-const a = 1;\n+const a = 2;\n+function b() {}'), ['1', '2', undefined]);
+  assert.deepEqual(diffRows('@@ -0,0 +1 @@\n+a'), [{ kind: 'add', text: 'a' }]);
   assert.deepEqual(diffRows(''), [{ kind: 'same', text: '' }]);
 });

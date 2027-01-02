@@ -21,6 +21,8 @@ import { usePalette } from '@/ui/use-palette';
 
 // The files must not be far under the description.
 const FEW_BLOCKS = 4;
+/** The height of the name of a file, with some room. */
+const NAME_HEIGHT = 56;
 const NO_FILES: PullReading['files'] = [];
 
 function VerdictCard({ verdict, note, palette }: { verdict: Verdict; note: string | undefined; palette: Palette }) {
@@ -141,14 +143,14 @@ export function ReadScreen() {
   const list = useRef<SectionList<Piece, FileSection>>(null);
   const [headerEnd, setHeaderEnd] = useState(0);
   const fold = useCallback(
-    (path: string, top: number) => {
+    (path: string, y: number) => {
       setToggled((before) => {
         const next = new Set(before);
         if (!next.delete(path)) next.add(path);
         return next;
       });
       // The name of a file that scrolls stays at the top. After the fold, its real place is above the screen.
-      if (top > headerEnd + 1) return;
+      if (y > headerEnd + NAME_HEIGHT) return;
       const sectionIndex = sections.findIndex(({ key }) => key === path);
       requestAnimationFrame(() => list.current?.scrollToLocation({ sectionIndex, itemIndex: 0, animated: false }));
     },
