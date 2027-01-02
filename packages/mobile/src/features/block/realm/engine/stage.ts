@@ -30,7 +30,7 @@ export interface Scene {
   /** No piece moves, and the camera does not turn. */
   isStill: boolean;
   /** The phone asks for less motion: no dust and no lamp, because the time does not move. */
-  isCalm: boolean;
+  isCalm?: boolean;
 }
 
 /** What a frame leaves for the next one: the shapes of some pieces, or only an effect such as the dust of a fall. */
