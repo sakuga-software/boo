@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useActivity } from './activity-context';
 import { dateOf, todaySummary } from '@/features/day/day';
@@ -86,9 +86,13 @@ function EventRow({
   );
 }
 
+/** The width of a figure and its word. It follows the text, so the figures go on more lines. */
+const FIGURE_WIDTH = 64;
+
 /** BOO-35: the day at the top of the activity. A tap opens the day screen. */
 function TodayCard({ palette, now, onPress }: { palette: Palette; now: Date; onPress: () => void }) {
   const { pulls } = usePullsContext();
+  const { fontScale } = useWindowDimensions();
   // The day has the work of every repository, as its screen.
   const isFiltered = useRepoFilter().choice.length > 0;
   const view = listView(pulls);
@@ -124,7 +128,7 @@ function TodayCard({ palette, now, onPress }: { palette: Palette; now: Date; onP
       </View>
       <View style={styles.figures}>
         {figures.map(({ value, label, color }) => (
-          <View key={label} style={styles.figure}>
+          <View key={label} style={[styles.figure, { flexBasis: FIGURE_WIDTH * fontScale }]}>
             <Label weight={700} size={20} color={color ?? palette.text}>
               {value}
             </Label>
@@ -251,6 +255,6 @@ const styles = StyleSheet.create({
   today: { borderRadius: 14, padding: 12, gap: 8 },
   todayHead: { flexDirection: 'row', alignItems: 'center', minHeight: 20 },
   figures: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  figure: { flexGrow: 1, flexBasis: 64, gap: 1 },
+  figure: { flexGrow: 1, gap: 1 },
   pressed: { opacity: 0.6 },
 });

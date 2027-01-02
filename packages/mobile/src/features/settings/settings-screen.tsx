@@ -368,8 +368,8 @@ const styles = StyleSheet.create({
   liveDot: { width: 7, height: 7, borderRadius: 4 },
   row: { minHeight: 44, paddingLeft: 12, paddingRight: 14, flexDirection: 'row', alignItems: 'center', gap: 10 },
   rowIcon: { width: 24, alignItems: 'center' },
-  // The two share the width: a long label must not push « on » out of the row.
-  rowLabel: { flexShrink: 1 },
+  // A long label leaves room for its value, and a long value does not cut the label in a word.
+  rowLabel: { flexShrink: 0, maxWidth: '68%' },
   rowValue: { flexGrow: 1, flexShrink: 1, minWidth: 44, textAlign: 'right' },
   pushRow: {
     minHeight: 46,

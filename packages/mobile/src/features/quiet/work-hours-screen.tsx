@@ -113,7 +113,7 @@ export function WorkHoursScreen() {
                 onPress={() => setDraft(hours ? null : (stored ?? DEFAULT_WORK_HOURS()))}
                 style={({ pressed }) => [styles.row, pressed && styles.pressed]}
               >
-                <Label size={15} color={palette.text} style={styles.grow}>
+                <Label size={15} color={palette.text} lines={3} style={styles.grow}>
                   Hold pushes outside work hours
                 </Label>
                 <View pointerEvents="none" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
