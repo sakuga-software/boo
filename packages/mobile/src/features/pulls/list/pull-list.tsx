@@ -7,6 +7,7 @@ import { Card, GroupTitle, Label } from '@/ui/kit';
 import { useNow } from '@/ui/use-now';
 import { usePalette } from '@/ui/use-palette';
 import type { ListView } from './list';
+import { useRepoFilter } from '../filter/filter-context';
 import { usePullsContext } from '../state/pulls-context';
 import { CiRow } from '../jobs/ci-row';
 import { PullsFrame } from './pulls-frame';
@@ -36,7 +37,9 @@ function Groups({ view }: { view: Extract<ListView, { at: Date }> }) {
   const merge = (report: PullRequestReport) =>
     router.push({ pathname: '/merge/[owner]/[repo]/[number]', params: routeOf(report) });
 
-  const groups = triage(view.reports, now);
+  const { shows } = useRepoFilter();
+  const reports = view.reports.filter(({ repo }) => shows(repo));
+  const groups = triage(reports, now);
   const counts: Record<Group, number> = {
     needs: groups.needs.length,
     ready: groups.ready.length,
@@ -118,7 +121,7 @@ function Groups({ view }: { view: Extract<ListView, { at: Date }> }) {
           </Pressable>
         ))}
       </View>
-      <CiRow reports={view.reports} palette={palette} />
+      <CiRow reports={reports} palette={palette} />
       <ScrollView
         ref={scroll}
         style={styles.grow}

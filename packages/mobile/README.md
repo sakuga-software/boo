@@ -163,6 +163,19 @@ The first tab shows all the pull requests as one block (`src/features/block`), a
   (`shapes.ts`), for 5 ms in a frame, and writes only its own part of the buffers (`pool.ts`). A phone that is too slow for a
   motion gets fewer pixels (`pace.ts`).
 
+## Filter by repository
+
+The button beside the bell opens the repositories (`features/pulls/filter`). The block, the list and the activity show the
+same choice, which the phone keeps in a file for each login. There is no button with only one repository.
+
+- **In the block, no piece changes its place.** The pieces of the other repositories are almost clear, as the hidden drafts.
+  One that waits for the person does not stick out, so the block does not turn to it.
+- **Nothing urgent goes away in silence.** Beside the name of the filter, a red count says how many pull requests need the
+  person in the other repositories.
+- The notifications, the links and the day do not read the filter. A link to a hidden pull request opens it, and its piece
+  shows as long as it is open. **Mark all read** keeps the events of the hidden repositories unread.
+- A chosen repository stays in the choice after its last pull request. Two repositories with the same name show their owner.
+
 ## Read a pull request
 
 **Read the change**, in the details of a pull request, shows what a person reads before a merge, from `GET /pull`

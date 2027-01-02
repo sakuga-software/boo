@@ -11,6 +11,7 @@ import {
   parseLog,
   unreadCount,
   withEvents,
+  withRead,
   type ActivityEvent,
 } from './events';
 
@@ -172,4 +173,18 @@ test('two events of one list get two ids, each with the key of its pull request'
     eventsBetween(before, after, at, ids).map(({ id }) => id),
     ['acme/web#1:e0', 'acme/web#2:e1'],
   );
+});
+
+test('« mark all read » with a filter keeps the events of the hidden repositories unread', () => {
+  const event = (id: string, key: string) => ({ id, key, at: '2026-11-10T10:00:00.000Z' }) as ActivityEvent;
+  const log = { readAt: '2026-11-10T09:00:00.000Z', events: [event('1', 'a/web#1'), event('2', 'a/boo#2')] };
+  const now = new Date('2026-11-10T11:00:00.000Z');
+  const some = withRead(log, ({ key }) => key.startsWith('a/web#'), now);
+  assert.deepEqual(
+    some.events.map((one) => isUnread(some, one)),
+    [false, true],
+  );
+  const all = withRead(some, () => true, now);
+  assert.equal(unreadCount(all), 0);
+  assert.equal(all.readAt, now.toISOString());
 });
