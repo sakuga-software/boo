@@ -183,7 +183,7 @@ of the relay (`src/features/pulls/read/reading.ts`):
 - **The files, all open**, in the order that a person reads them (`files.ts`): the migrations and the CI workflows, the code,
   the tests, the docs, then what a tool made. The name of a file stays at the top while its diff scrolls, and a tap folds
   this file only. A lockfile, a snapshot and a generated file start folded, with the word that says why.
-- **The code has the colors of its language** (`highlight.ts`, with [Prism](https://prismjs.com), 24 languages and formats in
+- **The code has the colors of its language** (`highlight.ts`, with [Prism](https://prismjs.com), 20 languages and formats in
   `languages.ts`). A green or a red ground and a sign say what changes, never the color of the letters, and a stronger
   ground shows the part of a line that changed. Another language is a plain text.
 - **A long diff stays light.** The list draws and colors 24 lines at one time, and only near the screen (`sections.ts`). The
