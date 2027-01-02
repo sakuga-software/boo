@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { RelayConnection } from '@sakuga-software/boo-core/relay';
 import { report } from '../report-fixture';
-import { attentionLines, diffLines, noPatch, readPull, sortedMedia, verdictOf } from './reading';
+import { attentionLines, noPatch, readPull, sortedMedia, verdictOf } from './reading';
 
 const reading = (...paths: string[]) => ({ head: 'aaa111', files: paths.map((path) => ({ path })) });
 const scored = (score: number, onHead = true) =>
@@ -68,20 +68,6 @@ test('a pull request that cannot merge says why, and a failing check is said onc
   assert.ok(verdict.proofs.some(({ text }) => text === 'GitHub requires a review'));
   assert.equal(verdictOf(report({ state: 'merged' }), [], undefined).title, 'Already merged');
   assert.equal(verdictOf(report({ state: 'closed' }), [], undefined).title, 'Closed with no merge');
-});
-
-test('the lines of a patch keep their mark, and a hunk keeps only its function', () => {
-  assert.deepEqual(
-    diffLines('@@ -1,2 +1,2 @@ function a() {\n same\n-old\n+new\n\\ No newline at end of file\n@@ -9 +9 @@\n'),
-    [
-      { kind: 'hunk', text: 'function a() {' },
-      { kind: 'same', text: ' same' },
-      { kind: 'del', text: '-old' },
-      { kind: 'add', text: '+new' },
-      { kind: 'hunk', text: '…' },
-      { kind: 'same', text: '' },
-    ],
-  );
 });
 
 test('a file with no patch says why, and the recordings come first', () => {

@@ -7,6 +7,7 @@ import { relayGet } from '@/features/quiet/quiet';
 import type { IconName } from '@/ui/icons';
 import { blockersOf } from '../detail/blockers';
 import { jobsOf, jobsTone, jobsWords } from '../jobs/jobs';
+import { RISKS } from './files';
 
 const isReading = (body: unknown): body is PullReading =>
   typeof body === 'object' &&
@@ -53,14 +54,6 @@ export interface Verdict {
 }
 
 const JOB_ICONS: Partial<Record<Tone, IconName>> = { green: 'check', red: 'x' };
-
-const RISKY: readonly { test: RegExp; words: (count: number) => string }[] = [
-  {
-    test: /(^|\/)migrations?\/|\.sql$/i,
-    words: (count) => (count === 1 ? 'Changes a database migration' : `Changes ${count} database migration files`),
-  },
-  { test: /^\.github\/workflows\//, words: () => 'Changes the CI workflows' },
-];
 
 /** The files and the list are not of the same commit: a push came, and one of the two is late. */
 export const headsDiffer = (report: Pick<PullRequestReport, 'headSha'>, reading: { head: string }) =>
@@ -113,11 +106,11 @@ export function verdictOf(
   const attention = attentionLines(report);
   proofs.unshift(...attention.map((text): Proof => ({ icon: 'flag', tone: 'yellow', text })));
   let risky = attention.length > 0;
-  for (const { test, words: say } of RISKY) {
+  for (const { test, one, many } of RISKS) {
     const count = reading?.files.filter(({ path }) => test.test(path)).length ?? 0;
     if (count === 0) continue;
     risky = true;
-    proofs.push({ icon: 'warn', tone: 'yellow', text: say(count) });
+    proofs.push({ icon: 'warn', tone: 'yellow', text: count === 1 ? one : many(count) });
   }
 
   const differ = reading !== undefined && headsDiffer(report, reading);
@@ -132,23 +125,6 @@ export function verdictOf(
   }
   if (!reading || differ || !good || risky) return { title: 'Read it before you merge', tone: 'yellow', ...found };
   return { title: 'Looks safe to merge', tone: 'green', ...found };
-}
-
-export interface DiffLine {
-  kind: 'add' | 'del' | 'same' | 'hunk';
-  text: string;
-}
-
-/** The lines of a patch. The mark at the start of a line stays: the color is not the only sign. */
-export function diffLines(patch: string): DiffLine[] {
-  return patch
-    .split('\n')
-    .filter((line) => !line.startsWith('\\'))
-    .map((text) => {
-      const kind = ({ '+': 'add', '-': 'del', '@': 'hunk' } as const)[text[0] ?? ''] ?? 'same';
-      // The line numbers of a hunk say nothing on a phone. The name of the function after them does.
-      return { kind, text: kind === 'hunk' ? text.replace(/^@@[^@]*@@ ?/, '') || '…' : text };
-    });
 }
 
 /** Why a file shows no line. */
