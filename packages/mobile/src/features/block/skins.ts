@@ -11,6 +11,9 @@ export const hex = (text: string): Color => {
   return [(value >> 16) / 255, ((value >> 8) & 255) / 255, (value & 255) / 255];
 };
 
+/** The light that a merge sends through the block, as a color of the shaders. */
+export const WAVE_LIGHT = 'vec3(.5, .3, .95)';
+
 const MERGED_TONES: readonly Color[] = [
   [1, 1, 1],
   // Indigo, plum, then a light and a dark one of the same violet.

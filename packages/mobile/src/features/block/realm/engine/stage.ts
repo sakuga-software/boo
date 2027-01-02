@@ -29,6 +29,8 @@ export interface Scene {
   foot: number;
   /** No piece moves, and the camera does not turn. */
   isStill: boolean;
+  /** The phone asks for less motion: no dust and no lamp, because the time does not move. */
+  isCalm: boolean;
 }
 
 /** What a frame leaves for the next one: the shapes of some pieces, or only an effect such as the dust of a fall. */
@@ -55,7 +57,7 @@ function middleOf({ cells }: Body): Vector {
 
 /** Writes the place of a piece in a part, so that a frame makes no new object. */
 function place(part: Part, body: Body): void {
-  const { side, out, leaves, shown, drop, from, wait, solid, fresh, lit } = body;
+  const { side, out, leaves, shown, drop, from, wait, solid, fresh, lit, flash, wave } = body;
   let alpha = solid;
   if (wait > 0) alpha = 0;
   else if (leaves) alpha *= shown;
@@ -66,7 +68,8 @@ function place(part: Part, body: Body): void {
   part.scale = leaves ? 0.6 + 0.4 * shown : 1;
   if (leaves) part.middle = middleOf(body);
   part.alpha = alpha;
-  part.light = lit < 0 ? lit * 0.42 : fresh * 0.18 + lit * 0.1;
+  part.light = (lit < 0 ? lit * 0.42 : fresh * 0.18 + lit * 0.1) + flash * 0.7;
+  part.wave = wave;
 }
 
 export function createRealmStage(gl: WebGL2RenderingContext, realm: Realm) {
@@ -156,6 +159,7 @@ export function createRealmStage(gl: WebGL2RenderingContext, realm: Realm) {
       // The first frame at rest still writes the places: the last step of a motion can change them.
       if (!isStill || !wasStill) {
         watch(bodies, time);
+        if (scene.isCalm) sparks = [];
         const here = new Set([GROUND_ID]);
         for (const body of bodies) {
           const id = shapes.idOf(body)!;

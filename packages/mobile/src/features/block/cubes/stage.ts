@@ -53,7 +53,7 @@ export function createStage(renderer: Renderer) {
         );
       }
       const states = bodies.map((body) => {
-        const { side, out, leaves, shown, drop, from, wait, solid, fresh, lit } = body;
+        const { side, out, leaves, shown, drop, from, wait, solid, fresh, lit, flash, wave } = body;
         let alpha = solid;
         if (wait > 0) alpha = 0;
         else if (leaves) alpha *= shown;
@@ -64,7 +64,8 @@ export function createStage(renderer: Renderer) {
           scale: leaves ? 0.6 + 0.4 * shown : 1,
           middle: middleOf(body),
           alpha,
-          light: lit < 0 ? lit * 0.5 : fresh * 0.3 + lit * 0.12,
+          light: (lit < 0 ? lit * 0.5 : fresh * 0.3 + lit * 0.12) + flash * 0.8,
+          wave,
         };
       });
       const { yaw, pitch, size, y, middle } = camera;

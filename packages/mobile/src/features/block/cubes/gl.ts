@@ -2,6 +2,8 @@
 // point of view and the place of the pieces change from one frame to the next. It has no import of React or Expo: the
 // browser runs it too.
 
+import { WAVE_LIGHT } from '../skins';
+
 /** A vertex: place (3), place on the face (2), closed edges, push, color (3). */
 export const STRIDE = 10;
 
@@ -15,6 +17,8 @@ export interface PieceState {
   alpha: number;
   /** More light, for a new piece. */
   light: number;
+  /** The light of a merge that goes through the piece, from 0 to 1. */
+  wave: number;
 }
 
 export interface View {
@@ -60,7 +64,7 @@ in vec2 vFace;
 flat in float vEdge;
 in vec3 vColor;
 uniform vec3 uLine;
-uniform float uAlpha, uLight, uPixel;
+uniform float uAlpha, uLight, uWave, uPixel;
 out vec4 color;
 void main() {
   vec3 base = vColor;
@@ -75,6 +79,7 @@ void main() {
     base = mix(uLine, base, smoothstep(0.04 - uPixel, 0.04 + uPixel, d));
   }
   base = uLight < 0.0 ? base * (1.0 + uLight) : base + (1.0 - base) * uLight;
+  base = min(base * (1.0 + 0.35 * uWave) + ${WAVE_LIGHT} * 0.3 * uWave, vec3(1.0));
   color = vec4(base * uAlpha, uAlpha);
 }`;
 
@@ -97,6 +102,7 @@ const NAMES = [
   'uLine',
   'uAlpha',
   'uLight',
+  'uWave',
   'uPixel',
 ] as const;
 
@@ -178,6 +184,7 @@ export function createRenderer(gl: WebGL2RenderingContext): Renderer {
         gl.uniform1f(at.uDrop, state.drop);
         gl.uniform1f(at.uAlpha, state.alpha);
         gl.uniform1f(at.uLight, state.light);
+        gl.uniform1f(at.uWave, state.wave);
         gl.drawArrays(gl.TRIANGLES, from, count);
       };
       const indexes = ranges.map((_, index) => index).filter((index) => states[index]!.alpha > 0);

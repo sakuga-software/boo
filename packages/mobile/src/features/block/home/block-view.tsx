@@ -120,12 +120,16 @@ interface Engine {
   };
   /** The block has the list of now, not the one that the person left. */
   synced: boolean;
+  /** The list changed while the person could not see the block. */
+  hasNews: boolean;
   timer?: ReturnType<typeof setTimeout>;
   onRest?: (world: World) => void;
 }
 
 /** The person sees the block as they left it, before the changes come. */
 const REPLAY_MS = 700;
+/** The time for a screen over the block to go away: what changed under it comes after. */
+const RETURN_MS = 450;
 /** A turned block goes back to the face where the most pieces wait for the person. */
 const FACE_MS = 5_000;
 /** The part of a painted world that goes into the color of the page, in points. */
@@ -150,6 +154,7 @@ function paint(state: Engine, world: World, isStill: boolean): Rest {
       page: state.page,
       foot: FOOT / (world.screen.height + inset),
       isStill,
+      isCalm: state.calm,
     });
   } else {
     chip.stage.draw(world, COLORS[state.skin === 'plain' ? state.scheme : 'dark'], pixels, inset);
@@ -235,6 +240,7 @@ export function BlockView({
     painted: 'plain',
     scheme: palette.scheme,
     synced: false,
+    hasNews: false,
   });
   useEffect(() => {
     engine.current.onRest = onRest;
@@ -321,7 +327,13 @@ export function BlockView({
     if (world.screen.width !== width || world.screen.height !== height) resizeWorld(world, screen);
     run();
     if (!items) return;
+    if (!isSeen) {
+      state.hasNews = true;
+      return;
+    }
+    if (state.hasNews) wait = Math.max(wait, RETURN_MS);
     const sync = () => {
+      state.hasNews = false;
       if (state.arrangement !== arrangement) arrangeWorld(world, items);
       else syncWorld(world, items, partial);
       state.arrangement = arrangement;
@@ -331,7 +343,7 @@ export function BlockView({
     if (wait === 0) return sync();
     const timer = setTimeout(sync, wait);
     return () => clearTimeout(timer);
-  }, [items, width, height, arrangement, saved, partial, run]);
+  }, [items, width, height, arrangement, saved, partial, isSeen, run]);
 
   useEffect(() => {
     const state = engine.current;
