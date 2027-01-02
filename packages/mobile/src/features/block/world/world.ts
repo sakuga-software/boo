@@ -17,6 +17,7 @@ import {
   type Place,
   type Side,
 } from './layout';
+import { coversOf, shownFrom } from './sight';
 import { cubesOf, familyOf, keyOf, type Cell, type Family } from './shape';
 
 export const KINDS = ['needs', 'ready', 'progress', 'draft', 'merged'] as const;
@@ -90,6 +91,8 @@ export interface Body extends Place, Item {
   fresh: number;
   /** 1 for a full piece, less for a ghost. */
   solid: number;
+  /** It is in front of the piece that the person opened: it is almost clear, as a ghost. */
+  veiled: boolean;
   /** 1 for a piece that is there, then 0 when it leaves. */
   shown: number;
   /** From -1 to 1: 1 for the piece that the person looks at, and -1 for the others meanwhile. 0: nobody chose one. */
@@ -140,6 +143,8 @@ export interface World {
   arrangement: number;
   /** The piece that the person opened, and the part of the screen that is free for it. */
   focus: Focus | undefined;
+  /** The side from which the pieces in front of the open piece are almost clear. */
+  veiledFrom: number | undefined;
   /** How much the person made the block larger with two fingers. 1: the whole block is on the screen. */
   zoom: number;
   /** The speed of a turn that the finger started, in radians in a second. */
@@ -207,6 +212,7 @@ const bodyOf = (item: Item, place: Place, plan: Plan): Body => ({
   wait: 0,
   fresh: 0,
   solid: item.ghost ? GHOST : 1,
+  veiled: false,
   shown: 1,
   lit: 0,
   merge: undefined,
@@ -263,6 +269,7 @@ function start(bodies: Body[], plan: Plan, arrangement: number, screen: World['s
     room: 'none',
     arrangement,
     focus: undefined,
+    veiledFrom: undefined,
     zoom: 1,
     spin: 0,
     camera,
@@ -379,7 +386,7 @@ function settle(world: World): void {
 function aimAtBlock(world: World): void {
   const whole = cameraOf(world);
   const { focus } = world;
-  const body = focus && staying(world).find(({ key }) => key === focus.key);
+  const body = openBody(world);
   if (focus && body) world.aim = { ...world.aim, ...closeUp(body, focus, whole.size) };
   else if (world.zoom === 1) world.aim = { ...world.aim, size: whole.size, y: whole.y, middle: whole.middle };
 }
@@ -397,17 +404,34 @@ function closeUp({ cells }: Body, { top, bottom }: Focus, whole: number): Pick<C
   return { size, y: (top + bottom) / 2, middle };
 }
 
-/** The camera goes to a piece, or back to the whole block. It turns only if this face does not show the piece. */
+const openBody = (world: World) => world.focus && staying(world).find(({ key }) => key === world.focus?.key);
+
+/** Makes the pieces almost clear that hide the open piece from this side. No piece moves. */
+function veil(world: World): void {
+  const body = openBody(world);
+  world.veiledFrom = world.focus && faceOf(world.aim.yaw);
+  const covers = body && coversOf(body, staying(world), world.plan.n, faceOf(world.aim.yaw));
+  for (const one of world.bodies) one.veiled = covers?.has(one) ?? false;
+}
+
+/** The part of the best face that the face of now must show, or the block turns. */
+const NEARLY = 0.8;
+
+/** The camera goes to a piece, or back to the whole block. It turns only if another face shows much more of the piece. */
 export function focusWorld(world: World, focus: Focus | undefined): void {
   const isSame = world.focus?.key === focus?.key;
   world.focus = focus;
   world.zoom = 1;
   aimAtBlock(world);
-  const body = focus && !isSame && staying(world).find(({ key }) => key === focus.key);
-  if (!body) return;
-  const now = faceOf(world.aim.yaw);
-  const face = [now, (now + 1) % 4, (now + 3) % 4, (now + 2) % 4].find((at) => showsFrom(body, world.plan, at));
-  turnTo(world, face ?? now);
+  const body = openBody(world);
+  if (body && !isSame) {
+    const now = faceOf(world.aim.yaw);
+    const shown = shownFrom(body, staying(world), world.plan.n);
+    const most = Math.max(...shown);
+    const face = [now, (now + 1) % 4, (now + 3) % 4, (now + 2) % 4].find((at) => shown[at]! >= most * NEARLY);
+    turnTo(world, face ?? now);
+  }
+  veil(world);
 }
 
 const MAX_ZOOM = 4;
@@ -499,6 +523,8 @@ export function syncWorld(world: World, items: readonly Item[], partial = false)
     world.bodies.push(body);
   }
   tidy(world);
+  // Another piece can now be in front of the open one.
+  world.veiledFrom = undefined;
   aimAtBlock(world);
   const merging = staying(world).filter(({ merge }) => merge !== undefined);
   // Many merges come one after the other, in a short time.
@@ -637,6 +663,9 @@ export function stepWorld(world: World, dt: number, calm = false, dragged = fals
     toward(camera.middle[2], aim.middle[2]),
   ];
 
+  // The person can turn the block while a piece is open.
+  if (world.focus && faceOf(aim.yaw) !== world.veiledFrom) veil(world);
+
   let left = false;
   let hit = 0;
   let isMergeDone = false;
@@ -647,7 +676,7 @@ export function stepWorld(world: World, dt: number, calm = false, dragged = fals
       moves = true;
       continue;
     }
-    body.solid = toward(body.solid, body.ghost ? GHOST : 1);
+    body.solid = toward(body.solid, body.ghost || body.veiled ? GHOST : 1);
     body.lit = toward(body.lit, litOf(world, body));
     if (body.merge !== undefined) {
       moves = true;
@@ -721,6 +750,7 @@ export function stepWorld(world: World, dt: number, calm = false, dragged = fals
       settle(world);
       tidy(world);
     }
+    world.veiledFrom = undefined;
     aimAtBlock(world);
     moves = true;
   }

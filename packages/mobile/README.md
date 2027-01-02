@@ -147,7 +147,8 @@ The first tab shows all the pull requests as one block (`src/features/block`), a
   behind changes to red, the block turns to the face that shows the most of them. « 2 behind » tells that others do not show,
   and a tap turns the block to them. 5 seconds after a turn, the block goes back to this face.
 - **A tap opens the pull request in a sheet** (`features/pulls/detail`), and the camera goes to its piece over the sheet: the
-  others are darker. A tap on another piece changes the sheet, and a tap beside the block closes it. The route gives the piece
+  others are darker. The block turns to the side that shows the most of the piece. If this is too little, the pieces in front of it are
+  almost clear (`sight.ts`), and a finger goes through them. A tap on another piece changes the sheet, and a tap beside the block closes it. The route gives the piece
   (`opened-at.ts`), so a notification and a link do the same. Two fingers make the block larger around
   their place, and take it with them. A tap beside the block shows all of it again. A turn goes on a little after the finger.
 - **The block moves little.** An older piece does not move when a new one comes. When a pull request leaves, the

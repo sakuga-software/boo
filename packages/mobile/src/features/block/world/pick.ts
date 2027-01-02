@@ -27,6 +27,8 @@ const moved = ([x, y, z]: Cell, axis: Axis, step: number): Cell => [
   y + (axis === 1 ? step : 0),
   z + (axis === 2 ? step : 0),
 ];
+/** The person sees through this piece, so a finger goes through it too. */
+const isClear = ({ ghost, veiled }: Body) => ghost || veiled;
 const isStill = (body: Body) => !body.leaves && body.wait <= 0 && body.drop === 0;
 
 /** The faces that the camera sees, from the back to the front. A piece that falls has none until it is at its place. */
@@ -42,11 +44,11 @@ export function targetsOf({ bodies, camera, screen, dip }: World): Target[] {
     ];
   };
   const still = new Set(
-    bodies.flatMap((body) => (isStill(body) && !body.ghost ? body.cells.map((cell) => keyOf(...cell)) : [])),
+    bodies.flatMap((body) => (isStill(body) && !isClear(body) ? body.cells.map((cell) => keyOf(...cell)) : [])),
   );
   const faces: { at: Cell; target: Target }[] = [];
   for (const body of bodies) {
-    if (!isStill(body) || body.ghost) continue;
+    if (!isStill(body) || isClear(body)) continue;
     const { side, out, key, kind } = body;
     const waits = kind === 'needs' || kind === 'ready';
     /** `part`: how much of the cell the piece has, from the building. */
