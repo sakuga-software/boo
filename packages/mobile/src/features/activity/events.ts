@@ -19,6 +19,8 @@ export interface ActivityEvent {
   name: string;
   title: string;
   at: string;
+  /** The lines that change, for the size of the piece. An event of an older app has none. */
+  lines?: number;
   /** The pull request is ready to merge: the row has a Merge button. */
   canMerge?: boolean;
   /** The person marked it as read alone, before the events of the repositories that did not show. */
@@ -81,7 +83,7 @@ function changesOf(before: Report, after: Report): Omit<ActivityEvent, 'id' | 'k
     const score = reviewer.score ? ` · ${reviewer.score.score}/${reviewer.score.total}` : '';
     out.push({
       icon: 'dot',
-      tone: 'cyan',
+      tone: 'blue',
       what: `${displayName(reviewer.login)} commented${score}`,
       actor: reviewer.login,
     });
@@ -111,6 +113,7 @@ export function eventsBetween(
         key: reportKey(report),
         name: shortName(report),
         title: report.title,
+        ...(report.changes && { lines: report.changes.additions + report.changes.deletions }),
         at: at.toISOString(),
       });
   }

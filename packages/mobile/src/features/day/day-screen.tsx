@@ -17,6 +17,9 @@ import { listView } from '@/features/pulls/list/list';
 import { PullRow } from '@/features/pulls/list/pull-row';
 import { usePullsContext } from '@/features/pulls/state/pulls-context';
 import { shortName, triage } from '@/features/pulls/list/triage';
+import { PieceMark } from '@/features/pulls/piece/piece-mark';
+import { PieceShelf } from '@/features/pulls/piece/piece-shelf';
+import { mergedPiece } from '@/features/pulls/piece/piece-view';
 import { reportKey } from '@/features/pulls/view';
 import { accountAvatar, agentAvatar } from '@/ui/avatars';
 import { Icon } from '@/ui/icon';
@@ -27,6 +30,8 @@ import { useNow } from '@/ui/use-now';
 import { usePalette } from '@/ui/use-palette';
 
 const FIRST_ROWS = 5;
+/** The pieces of the day that show together, on some lines. */
+const SHELF = 36;
 
 const routeOf = ({ repo, number }: { repo: string; number: number }) => {
   const [owner, name] = repo.split('/');
@@ -59,18 +64,21 @@ function MergedRow({
       onPress={onPress}
       style={({ pressed }) => [styles.row, divider(palette, index), pressed && styles.pressed]}
     >
-      <AvatarBadge palette={palette} avatar={avatar} size={30} />
+      <PieceMark piece={mergedPiece(pull)} palette={palette} />
       <View style={styles.text}>
-        <Label weight={600} size={14} color={palette.text}>
+        <Label weight={600} size={15} color={palette.text} lines={2}>
           {pull.title || shortName(pull)}
         </Label>
         <Label size={13} color={palette.muted}>
           {meta}
         </Label>
       </View>
-      <Label size={12} color={palette.muted}>
-        {formatTime(new Date(pull.mergedAt))}
-      </Label>
+      <View style={styles.side}>
+        <AvatarBadge palette={palette} avatar={avatar} size={22} />
+        <Label size={12} color={palette.muted}>
+          {formatTime(new Date(pull.mergedAt))}
+        </Label>
+      </View>
     </Pressable>
   );
 }
@@ -160,11 +168,19 @@ export function DayScreen() {
     merged = (
       <Card palette={palette}>
         <View style={styles.shares}>
-          <View style={styles.bar} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-            {shares.map((share) => (
-              <View key={share.key} style={{ flex: share.count, backgroundColor: shareColor(palette, share) }} />
-            ))}
-          </View>
+          <PieceShelf
+            pieces={work!.merged.map((pull) => ({ key: reportKey(pull), ...mergedPiece(pull) }))}
+            size={34}
+            max={SHELF}
+            palette={palette}
+          />
+          {shares.length > 1 ? (
+            <View style={styles.bar} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+              {shares.map((share) => (
+                <View key={share.key} style={{ flex: share.count, backgroundColor: shareColor(palette, share) }} />
+              ))}
+            </View>
+          ) : null}
           <View
             style={styles.legend}
             accessible
@@ -306,8 +322,9 @@ const styles = StyleSheet.create({
   legend: { flexDirection: 'row', flexWrap: 'wrap', gap: 14, paddingBottom: 6 },
   legendItem: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   dot: { width: 8, height: 8, borderRadius: 4 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 9, paddingHorizontal: 12 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, paddingHorizontal: 12 },
   text: { flex: 1, minWidth: 0, gap: 1 },
+  side: { alignItems: 'flex-end', gap: 6 },
   more: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   stats: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   stat: { flexGrow: 1, flexBasis: 96, borderRadius: 14, padding: 12, gap: 2 },

@@ -64,6 +64,7 @@ test('a change of state gives one event, with the words and the glyph of the new
     key: 'acme/web#1',
     name: 'web#1',
     title: 'Show the list',
+    lines: 128,
     at: at.toISOString(),
   });
 });

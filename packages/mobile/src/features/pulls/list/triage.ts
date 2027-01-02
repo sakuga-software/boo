@@ -38,10 +38,19 @@ export const shortName = ({ repo, number }: Pick<PullRequestReport, 'repo' | 'nu
 export const headTime = (report: Pick<PullRequestReport, 'idleMinutes'>, at: Date) =>
   report.idleMinutes === null ? undefined : new Date(at.getTime() - report.idleMinutes * 60_000);
 
-/** The glyph of the state of a pull request: the icon of the mark of the terminal, in its tone. */
+/**
+ * The glyph of the state of a pull request: the icon of the mark of the terminal, in its tone. The cyan of the terminal
+ * is blue here: it is the color of the same pull request in the block.
+ */
 export function stateGlyph(report: Pick<PullRequestReport, 'state' | 'stale'>): Glyph {
   const { mark, tone } = stateView(report);
-  return { icon: iconOfMark(mark), tone };
+  return { icon: iconOfMark(mark), tone: tone === 'cyan' ? 'blue' : tone };
+}
+
+/** The glyph of a row: what the person must do comes before the state of the reviews. */
+export function rowGlyph(report: PullRequestReport): Glyph {
+  if (!NEEDS.has(report.state) && actionsOf(report).length > 0) return { icon: 'flag', tone: 'red' };
+  return report.stalled ? { icon: 'zz', tone: 'yellow' } : stateGlyph(report);
 }
 
 /** The badge of a reviewer: the icon of its status, in the tone of the terminal. */
@@ -88,6 +97,8 @@ export function stateWords(report: PullRequestReport): string {
     }
     case 'error':
       return 'not read';
+    case 'conflicts':
+      return report.stack.restack ? 'conflicts · parent merged' : 'conflicts';
     default: {
       // The state of a pull request that needs work says more than the actions.
       const actions = NEEDS.has(report.state) ? [] : actionsOf(report);
@@ -97,16 +108,16 @@ export function stateWords(report: PullRequestReport): string {
   }
 }
 
-/** The muted words after the state on a row: where the pull request is, and since when it waits. */
-export function rowMeta(report: PullRequestReport, group: Group, at: Date, now: Date): string {
+/**
+ * Where a pull request is, and since when it waits. The name of the repository can lose its end, but never the number
+ * and the age after it.
+ */
+export function placeOf(report: PullRequestReport, group: Group, at: Date, now: Date): { repo: string; rest: string } {
   const head = headTime(report, at);
   const age = group !== 'reviewing' && head ? ` · ${shortAgo(now, head)}` : '';
-  if (group === 'ready') {
-    const score = bestScore(report.reviewers);
-    return `${score ? `${score.score}/${score.total}` : 'checks passed'} · ${shortName(report)}${age}`;
-  }
-  const restack = report.state === 'conflicts' && report.stack.restack ? ' · parent merged' : '';
-  return `${restack} · ${shortName(report)}${age}`;
+  const name = shortName(report);
+  const end = name.lastIndexOf('#');
+  return { repo: name.slice(0, end), rest: `${name.slice(end)}${age}` };
 }
 
 export interface Triage {

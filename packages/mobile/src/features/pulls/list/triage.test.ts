@@ -6,7 +6,8 @@ import {
   bestScore,
   groupOf,
   reviewerGlyph,
-  rowMeta,
+  placeOf,
+  rowGlyph,
   shortName,
   stateGlyph,
   stateWords,
@@ -101,19 +102,20 @@ test('the state words count the failing checks and the reviewers on the head, an
   assert.equal(stateWords(report({ state: 'conflicts' })), 'conflicts');
 });
 
-test('the meta of a row says the place, the age of the head, the score of a ready one, and a merged parent', () => {
+test('the place of a row keeps the number and the age apart from the name of the repository', () => {
   const ready = report({ repo: 'acme/web', number: 921, idleMinutes: 5 });
-  assert.equal(rowMeta(ready, 'ready', at, at), '4/5 · web#921 · 5m');
-  const noScore = report({ number: 77, idleMinutes: 60, reviewers: [] });
-  assert.equal(rowMeta(noScore, 'ready', at, at), 'checks passed · web#77 · 1h');
-  const conflicts = report({
-    number: 318,
-    state: 'conflicts',
-    idleMinutes: 42,
-    stack: { parent: null, position: null, size: 1, restack: { oldBase: 'feat/a', at: at.toISOString() } },
-  });
-  assert.equal(rowMeta(conflicts, 'needs', at, at), ' · parent merged · web#318 · 42m');
-  assert.equal(rowMeta(report({ number: 45 }), 'reviewing', at, at), ' · web#45');
+  assert.deepEqual(placeOf(ready, 'ready', at, at), { repo: 'web', rest: '#921 · 5m' });
+  assert.deepEqual(placeOf(report({ number: 45 }), 'reviewing', at, at), { repo: 'web', rest: '#45' });
+  const restack = { parent: null, position: null, size: 1, restack: { oldBase: 'feat/a', at: at.toISOString() } };
+  assert.equal(stateWords(report({ state: 'conflicts', stack: restack })), 'conflicts · parent merged');
+});
+
+test('the glyph of a row says first what the person must do, and a review in progress is blue as in the block', () => {
+  const threads = { reason: 'threads' as const, note: '2 unresolved threads' };
+  assert.deepEqual(rowGlyph(report({ state: 'approved', actions: [threads] })), { icon: 'flag', tone: 'red' });
+  assert.equal(rowGlyph(report({ state: 'conflicts', actions: [threads] })).icon, 'warn');
+  assert.equal(rowGlyph(report({ state: 'reviewing', stalled: true })).icon, 'zz');
+  assert.equal(rowGlyph(report({ state: 'reviewing' })).tone, 'blue');
 });
 
 test('the glyphs are the marks of the terminal as icons, in their tones', () => {
