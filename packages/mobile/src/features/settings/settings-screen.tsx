@@ -52,7 +52,7 @@ function Row({
       <View style={styles.rowIcon}>
         <Icon name={icon} size={17} color={palette.muted} />
       </View>
-      <Label size={14} color={palette.text} style={styles.rowLabel}>
+      <Label size={14} color={palette.text} lines={2} style={styles.rowLabel}>
         {label}
       </Label>
       <Label weight={valueWeight} size={13} color={valueColor ?? palette.muted} style={styles.rowValue}>
@@ -105,7 +105,7 @@ export function SettingsScreen() {
         {signedIn ? (
           <View style={styles.identity}>
             <View style={[styles.avatar, { backgroundColor: palette.avatarBg }]}>
-              <Label weight={700} size={12} color={palette.avatarFg}>
+              <Label weight={700} size={12} maxScale={1} color={palette.avatarFg}>
                 {monogram(signedIn.connection.login).toUpperCase()}
               </Label>
             </View>
@@ -212,7 +212,7 @@ export function SettingsScreen() {
               onPress={() => edit('repos')}
             />
           </Card>
-          <Label size={12} color={palette.muted} style={styles.footnote}>
+          <Label size={12} color={palette.muted} lines={3} style={styles.footnote}>
             The CLI and your other phones read the same settings.
           </Label>
         </Section>
@@ -368,8 +368,9 @@ const styles = StyleSheet.create({
   liveDot: { width: 7, height: 7, borderRadius: 4 },
   row: { minHeight: 44, paddingLeft: 12, paddingRight: 14, flexDirection: 'row', alignItems: 'center', gap: 10 },
   rowIcon: { width: 24, alignItems: 'center' },
-  rowLabel: { flexShrink: 0 },
-  rowValue: { flex: 1, textAlign: 'right' },
+  // The two share the width: a long label must not push « on » out of the row.
+  rowLabel: { flexShrink: 1 },
+  rowValue: { flexGrow: 1, flexShrink: 1, minWidth: 44, textAlign: 'right' },
   pushRow: {
     minHeight: 46,
     paddingVertical: 6,

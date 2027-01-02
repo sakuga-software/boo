@@ -32,7 +32,14 @@ export function Button({ label, onPress, palette, kind = 'primary', disabled = f
 }
 
 const styles = StyleSheet.create({
-  button: { minWidth: 260, height: 48, borderRadius: 24, paddingHorizontal: 20, justifyContent: 'center' },
+  button: {
+    minWidth: 260,
+    minHeight: 48,
+    paddingVertical: 6,
+    borderRadius: 24,
+    paddingHorizontal: 20,
+    justifyContent: 'center',
+  },
   text: { textAlign: 'center' },
   pressed: { opacity: 0.6 },
 });
