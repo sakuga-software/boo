@@ -184,6 +184,20 @@ of the relay (`src/features/pulls/read/reading.ts`):
 **Merge** on this screen sends the commit that the person read: if a push came after, GitHub refuses the merge. A
 relay older than `GET /pull` gives a message and the link to GitHub.
 
+## Act on a pull request
+
+The details and the list of the checks start two actions of the relay (`src/features/pulls/state/actions.ts`):
+
+- **Re-run** runs the failed jobs of GitHub Actions again (`POST /rerun`). GitHub accepts it only after the
+  workflow ends: until then, the app says so. A card shows the progress, from the jobs of the list, then the result.
+- **Ask again** asks a reviewer that read an older commit for a new pass (`POST /ask`). Its row shows the wait and
+  the answer of the bot. The relay says who it can ask.
+
+If the relay is too old, or if its GitHub App does not have the permission, the app says it and opens GitHub.
+
+The details have one main button, for the next thing that the person can do (`mainAction`): merge, run the jobs
+again, ask a reviewer, open GitHub, or read the change while the pull request waits for others.
+
 ## Put the dev client on a phone
 
 A development build is the app with `expo-dev-client` in it. It loads the JavaScript from the Metro
