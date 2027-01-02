@@ -41,7 +41,7 @@ export const pick = <T>(list: readonly T[], ...seeds: number[]): T => list[Math.
 export const YAW = 0.72;
 export const PITCH = 0.5;
 /** For each point of view, the step of a ray from a cell to the camera. */
-const RAYS = [0, 1, 2, 3].map((face) => {
+export const RAYS = [0, 1, 2, 3].map((face) => {
   const yaw = YAW + (face * Math.PI) / 2;
   return [Math.sin(yaw) * Math.cos(PITCH), Math.sin(PITCH), Math.cos(yaw) * Math.cos(PITCH)].map((part) => part * 0.2);
 }) as [number, number, number][];
