@@ -1,4 +1,5 @@
 import { MODE } from './mode';
+import { WAVE_LIGHT } from '../../skins';
 import { SCALE } from './vertex';
 
 // The programs of the graphics chip for a painted world. `painter.ts` runs them in this order: the shadows, the sky, the
@@ -159,7 +160,7 @@ uniform sampler2D uAtlas;
 uniform sampler2DArray uMats;
 uniform sampler2DShadow uShadow;
 uniform vec3 uSun, uSky, uGround, uFog, uLT, uLow, uTop;
-uniform float uAlpha, uLight, uNight, uSnow, uTime, uCut, uBase, uWarm;
+uniform float uAlpha, uLight, uWave, uNight, uSnow, uTime, uCut, uBase, uWarm;
 layout(location = 0) out vec4 o;
 layout(location = 1) out vec4 e;
 ${NOISE}
@@ -310,6 +311,7 @@ void main() {
   // The light of a piece that is not the chosen one is negative: it is darker.
   c = uLight < 0. ? c * (1. + uLight) : c + (1. - c) * uLight;
   em *= 1. + min(uLight, 0.);
+  c = c * (1. + .4 * uWave) + ${WAVE_LIGHT} * .3 * uWave;
   float f = (1. - smoothstep(uBase - 6., uBase - 1.2, vAt.y));
   c = mix(c, uFog, f * .96);
   ink *= 1. - f;

@@ -101,6 +101,7 @@ test('each value that goes to the chip keeps two pieces apart', () => {
     { push: [0, 0, 1] },
     { alpha: 0.5 },
     { light: 1 },
+    { wave: 1 },
     { scale: 0.5 },
   ] as Partial<Part>[])
     assert.equal(draw(pool, partsOf({}, change)).length, 2, JSON.stringify(change));

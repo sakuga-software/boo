@@ -257,22 +257,25 @@ export function createPainter(gl: WebGL2RenderingContext) {
       blurs,
     };
   };
+  const freeScreen = () => {
+    if (!screen) return;
+    const { walls, all, back, blurs, grain } = screen;
+    for (const { color, emit, depth, target } of [walls, all]) {
+      for (const texture of [color, emit, depth]) gl.deleteTexture(texture);
+      gl.deleteFramebuffer(target);
+    }
+    for (const { texture, target } of blurs) {
+      gl.deleteTexture(texture);
+      gl.deleteFramebuffer(target);
+    }
+    gl.deleteTexture(grain);
+    gl.deleteTexture(back.color);
+    gl.deleteFramebuffer(back.target);
+    screen = undefined;
+  };
   const fit = (width: number, height: number) => {
     if (screen?.width === width && screen.height === height) return screen;
-    if (screen) {
-      const { walls, all, back, blurs } = screen;
-      for (const { color, emit, depth, target } of [walls, all]) {
-        for (const texture of [color, emit, depth]) gl.deleteTexture(texture);
-        gl.deleteFramebuffer(target);
-      }
-      for (const { texture, target } of blurs) {
-        gl.deleteTexture(texture);
-        gl.deleteFramebuffer(target);
-      }
-      gl.deleteTexture(screen.grain);
-      gl.deleteTexture(back.color);
-      gl.deleteFramebuffer(back.target);
-    }
+    freeScreen();
     isFresh = false;
     lastMood = undefined;
     return (screen = screenOf(width, height));
@@ -578,6 +581,17 @@ export function createPainter(gl: WebGL2RenderingContext) {
       // The next user of this context can have other needs.
       gl.bindVertexArray(null);
       gl.depthMask(true);
+    },
+    /** Gives all the memory back to the graphics chip. Do not use the painter after this. */
+    dispose() {
+      freeScreen();
+      for (const texture of [atlas, skyAtlas, walls, shadowMap]) gl.deleteTexture(texture);
+      gl.deleteFramebuffer(shadowTarget);
+      for (const pools of [pieces, live]) for (const pass of PASSES) pools[pass].dispose();
+      gl.deleteBuffer(cardBuffer);
+      for (const array of [cardArray, noArray]) gl.deleteVertexArray(array);
+      const pairs = [world, shadow, card].flatMap((pair) => Object.values<Program>(pair));
+      for (const program of [...pairs, sky, backdrop, dot, blur, paper, final]) program.dispose();
     },
   };
 }

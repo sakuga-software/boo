@@ -6,6 +6,7 @@ export interface Program {
   whole(name: string, value: number): void;
   vector(name: string, ...values: readonly number[]): void;
   texture(name: string, unit: number, texture: WebGLTexture | null, kind?: number): void;
+  dispose(): void;
 }
 
 export function programOf(gl: WebGL2RenderingContext, vertex: string, fragment: string): Program {
@@ -19,6 +20,8 @@ export function programOf(gl: WebGL2RenderingContext, vertex: string, fragment: 
     gl.compileShader(shader);
     if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader) ?? 'shader');
     gl.attachShader(program, shader);
+    // The chip keeps a shader for as long as its program needs it.
+    gl.deleteShader(shader);
   }
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) ?? 'program');
@@ -51,5 +54,6 @@ export function programOf(gl: WebGL2RenderingContext, vertex: string, fragment: 
       gl.bindTexture(kind, texture);
       write(name, [unit], (place) => gl.uniform1i(place, unit));
     },
+    dispose: () => gl.deleteProgram(program),
   };
 }

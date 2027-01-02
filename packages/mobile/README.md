@@ -110,7 +110,10 @@ The first tab shows all the pull requests as one block (`src/features/block`), a
 - **The merged pieces stay** (`merged.ts`), from the history of the relay (`GET /state/day`): the 7 last days, and at most
   about 64 pieces in all, so that a finger can still touch them. The oldest merges leave first, by groups of 12: one by
   one, each new piece would make the block fall. In a new block, they are the base, and the open pull requests are on them.
-  A merge moves nothing: the piece changes its color.
+  A merge moves no piece to another place.
+- **A merge is a moment.** The piece comes out, goes home in the building with a flash, and has the color of a merge after it. A
+  violet light goes from it through the block. The block turns to a merge that is behind, then comes back. What changes while
+  the person cannot see the block (another screen, a scroll) waits, and plays when they come back.
 - **A bad network breaks nothing.** While the phone does not have the 7 days of the history, no piece leaves the block.
   It tries again every 30 seconds.
 - **The block has a memory** (`memory.ts`). The phone keeps the place of each piece in a file for each login. At the next start,
@@ -130,12 +133,12 @@ The first tab shows all the pull requests as one block (`src/features/block`), a
   moves nothing, and the walls keep the color of the state. The sky follows the hour and the season of the phone.
   In the haunted manor, which is almost black, the state is in the light of the windows and in what flows on the walls.
   A world says the state too: somebody works behind the windows of a pull request in progress, a mark is a lamp in front of the
-  roofs, a draft has a scaffold, a merged piece has its lights off, and a merge sends three lamps in the sky. Red is only for
+  roofs, a draft has bare walls with holes for its windows, a merged piece has its lights off, and a merge sends three lamps in the sky. Red is only for
   what waits for the person. A roof that would hide a mark becomes a terrace, and no tree is higher than the base of the walls
   behind it: the tests check both, for each world.
 - **To add a world**, make a folder beside `realm/japan` with its colors (`look.ts`), its sky, its garden and its `Craft`: how a
   wall, a roof, a terrace and a window look. `realm/engine` does the rest: `house.ts` knows which walls show and where a roof
-  fits, and `facade.ts`, `roofs.ts`, `props.ts`, `plants.ts`, `water.ts` and `landscape.ts` have the parts that worlds share.
+  fits, `brackets.ts` holds the floors that hang on the walls beside them, and `facade.ts`, `roofs.ts`, `props.ts`, `plants.ts`, `water.ts` and `landscape.ts` have the parts that worlds share.
   [`assets/realms`](assets/realms/README.md) says how to make the pictures.
 - **The size and the type.** The count of cubes, from 2 to 12, shows the lines that change. The type of the title gives the way to
   grow (`shape.ts`): a `feat` has arms, a `fix` is long with a bend, a `refactor` or a `perf` turns at each cube, a `chore`, a
@@ -161,7 +164,8 @@ The first tab shows all the pull requests as one block (`src/features/block`), a
   at rest, a frame starts from this picture and draws only the wind, the water and the lights (`painter.ts`). The sky is a smaller
   picture, which changes one frame in two. A piece grows again only if an answer that it got about its neighbors changes
   (`shapes.ts`), for 5 ms in a frame, and writes only its own part of the buffers (`pool.ts`). A phone that is too slow for a
-  motion gets fewer pixels (`pace.ts`).
+  motion gets fewer pixels (`pace.ts`). A world takes more than 100 MB in the graphics chip, so it leaves the chip when
+  another style takes its place.
 
 ## Read a pull request
 
