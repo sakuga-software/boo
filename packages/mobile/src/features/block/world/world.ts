@@ -130,13 +130,13 @@ export interface World {
   focus: Focus | undefined;
   /** How much the person made the block larger with two fingers. 1: the whole block is on the screen. */
   zoom: number;
+  /** The speed of a turn that the finger started, in radians in a second. */
+  spin: number;
   camera: Camera;
   aim: Camera;
   /** The block goes down a little when a piece falls on it, in points. */
   dip: number;
   dipSpeed: number;
-  /** The speed of a turn that the finger started, in radians in a second. */
-  spin: number;
 }
 
 const GRAVITY = 2_600;
@@ -241,11 +241,11 @@ function start(bodies: Body[], plan: Plan, arrangement: number, screen: World['s
     arrangement,
     focus: undefined,
     zoom: 1,
+    spin: 0,
     camera,
     aim: { ...camera },
     dip: 0,
     dipSpeed: 0,
-    spin: 0,
   };
 }
 
