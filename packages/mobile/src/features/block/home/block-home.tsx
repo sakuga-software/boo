@@ -227,7 +227,8 @@ function Block({
     >
       <Animated.View
         pointerEvents="none"
-        style={[styles.head, styles.over, { top, opacity: opened ? 0 : titleOpacity }]}
+        // Do not give a number to `opacity`: iOS ignores it after a scroll, and the title loses the next scrolls.
+        style={[styles.head, styles.over, { top, opacity: titleOpacity, display: opened ? 'none' : 'flex' }]}
       >
         <Label weight={700} size={28} color={title.text} style={[styles.headline, shadow]}>
           {headline}
