@@ -441,7 +441,8 @@ export function PullScreen() {
     const merge = () =>
       router.push({
         pathname: '/merge/[owner]/[repo]/[number]',
-        params: { owner: owner!, repo: repo!, number: number! },
+        // The merge is for the commit that these details show.
+        params: { owner: owner!, repo: repo!, number: number!, ...(report.headSha && { sha: report.headSha }) },
       });
     let buttons: ReactNode;
     if (left)
