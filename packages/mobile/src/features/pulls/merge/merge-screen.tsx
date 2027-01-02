@@ -1,8 +1,8 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Linking, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { canMergeIn, mergedDetail, mergePull, type MergeMethod, type MergeResult } from './merge';
+import { canMergeIn, mergedDetail, mergeHold, mergePull, type MergeMethod, type MergeResult } from './merge';
 import { mergeRules } from './merge-rules';
 import { useMergeToast, type DoneMerge } from './merge-toast';
 import { usePullsContext } from '../state/pulls-context';
@@ -61,16 +61,22 @@ export function MergeScreen() {
   const report = pulls.state?.reports.find(
     (item) => item.repo === `${owner}/${repo}` && String(item.number) === number,
   );
+  const { height } = useWindowDimensions();
+  // The first head that the sheet shows is the one that the person saw. The list can change under the sheet.
+  const [first, setFirst] = useState<string>();
+  if (!first && report?.headSha) setFirst(report.headSha);
+  const head = sha ?? first;
   const connection = relay.state.status === 'signedIn' ? relay.state.connection : undefined;
   const github = () => report && void Linking.openURL(report.url);
   const green = palette.tones.green;
   const result = phase.step === 'done' ? phase.result : undefined;
   const noWrite = canMergeIn(installations, owner ?? '') === false || result?.status === 'no-write';
   const locked = phase.step === 'merging';
+  const hold = report && !locked ? mergeHold(report, head) : undefined;
+  const off = noWrite || hold !== undefined;
 
   const merge = async () => {
-    const head = sha ?? report?.headSha;
-    if (!connection || !report || !head || noWrite) return;
+    if (!connection || !report || !head || off) return;
     setPhase({ step: 'merging' });
     const answer = await mergePull(connection, relayFetch, {
       repo: report.repo,
@@ -192,7 +198,7 @@ export function MergeScreen() {
                 >
                   <Icon name={rule.ok ? 'check' : 'x'} size={12} color={color} strokeWidth={3.2} />
                 </View>
-                <Label size={14} color={palette.text} style={styles.grow}>
+                <Label size={14} color={palette.text} style={styles.grow} lines={2}>
                   {rule.label}
                 </Label>
                 {rule.score ? (
@@ -217,6 +223,16 @@ export function MergeScreen() {
             </Label>
           </Notice>
         ) : null}
+        {hold ? (
+          <Notice palette={palette} icon="lock">
+            <Label weight={700} size={14} color={palette.noticeText} lines={2}>
+              {hold.title}
+            </Label>
+            <Label size={13} color={palette.noticeText} lines={3}>
+              {hold.detail}
+            </Label>
+          </Notice>
+        ) : null}
         {noWrite ? (
           <Notice palette={palette} icon="lock" action={{ label: 'GitHub', onPress: github }}>
             <Label weight={700} size={14} color={palette.noticeText}>
@@ -236,7 +252,7 @@ export function MergeScreen() {
           disabled={locked}
         />
         <View style={styles.switchRow}>
-          <Label size={14} color={palette.text} style={styles.grow}>
+          <Label size={14} color={palette.text} style={styles.grow} lines={2}>
             Delete the branch after the merge
           </Label>
           <Toggle
@@ -259,17 +275,17 @@ export function MergeScreen() {
             />
             <Pressable
               accessibilityRole="button"
-              accessibilityState={{ disabled: noWrite || locked, busy: locked }}
-              disabled={noWrite || locked}
+              accessibilityState={{ disabled: off || locked, busy: locked }}
+              disabled={off || locked}
               onPress={() => void merge()}
               style={({ pressed }) => [
                 styles.cta,
-                { backgroundColor: noWrite ? palette.disabledBg : palette.accent },
+                { backgroundColor: off ? palette.disabledBg : palette.accent },
                 pressed && styles.pressed,
               ]}
             >
               {locked ? <ActivityIndicator size="small" color={palette.onAccent} /> : null}
-              <Label weight={700} size={16} color={noWrite ? palette.disabledFg : palette.onAccent}>
+              <Label weight={700} size={16} color={off ? palette.disabledFg : palette.onAccent}>
                 {locked ? 'Merging…' : CTAS[method]}
               </Label>
             </Pressable>
@@ -292,10 +308,17 @@ export function MergeScreen() {
       />
       <View
         accessibilityViewIsModal
-        style={[styles.sheet, { backgroundColor: palette.surface, paddingBottom: Math.max(insets.bottom, 16) + 14 }]}
+        style={[styles.sheet, { backgroundColor: palette.surface, maxHeight: height - insets.top }]}
       >
         <View style={[styles.grabber, { backgroundColor: palette.grabber }]} />
-        {body}
+        {/* A large text makes the sheet higher than the screen. */}
+        <ScrollView
+          bounces={false}
+          style={styles.scroll}
+          contentContainerStyle={[styles.body, { paddingBottom: Math.max(insets.bottom, 16) + 14 }]}
+        >
+          {body}
+        </ScrollView>
       </View>
     </View>
   );
@@ -305,12 +328,13 @@ const styles = StyleSheet.create({
   screen: { flex: 1, justifyContent: 'flex-end' },
   sheet: {
     paddingTop: 6,
-    paddingHorizontal: 16,
     borderTopLeftRadius: 22,
     borderTopRightRadius: 22,
     gap: 14,
     boxShadow: '0 -12px 40px rgba(10,6,20,0.3)',
   },
+  scroll: { flexGrow: 0, flexShrink: 1 },
+  body: { paddingHorizontal: 16, gap: 14 },
   grabber: { alignSelf: 'center', width: 36, height: 5, borderRadius: 3 },
   titles: { gap: 2 },
   titlesCentered: { gap: 2, alignItems: 'center' },
