@@ -18,7 +18,10 @@ import {
   dressWorld,
   faceWorld,
   focusWorld,
+  endZoom,
+  resetZoom,
   resizeWorld,
+  spinWorld,
   stepWorld,
   syncWorld,
   turnBehind,
@@ -31,6 +34,7 @@ import {
   type World,
 } from '../world/world';
 import { restoreWorld, type SavedBlock } from './memory';
+import { createPull } from './pull';
 import { hex, type Color, type Skin } from '../skins';
 
 /**
@@ -76,7 +80,7 @@ const SAMPLES = isDevice ? 4 : 0;
 const SIMULATOR_DETAIL = 0.3;
 
 // A move under this distance is a tap.
-const TAP = 7;
+const TAP = 10;
 /** A painted world always moves: the wind, the water, the lamps. While no piece moves, it draws 30 frames in a second. */
 const REST_MS = 1_000 / 30;
 
@@ -109,8 +113,11 @@ interface Engine {
   /** The phone asks for less motion. */
   calm: boolean;
   finger: Point;
-  /** Two fingers are on the block: how far they are from each other, and the height of the point between them. */
-  pinch: { apart: number; y: number } | undefined;
+  /** The place of the view on the screen. */
+  origin: Point;
+  pull: ReturnType<typeof createPull>;
+  /** Two fingers are on the block: how far they are from each other, and the point between them in the view. */
+  pinch: { apart: number; at: Point } | undefined;
   arrangement: number;
   skin: Skin;
   /** The view is on the screen: after that, its graphics context is gone. */
@@ -239,6 +246,8 @@ export function BlockView({
     dragged: false,
     calm: false,
     finger: [0, 0],
+    origin: [0, 0],
+    pull: createPull(),
     pinch: undefined,
     arrangement: 0,
     skin,
@@ -421,35 +430,53 @@ export function BlockView({
   };
 
   const start = ({ nativeEvent }: GestureResponderEvent) => {
-    engine.current.finger = [nativeEvent.pageX, nativeEvent.pageY];
-    clearTimeout(engine.current.timer);
+    const state = engine.current;
+    const { pageX, pageY, locationX, locationY, timestamp } = nativeEvent;
+    state.finger = [pageX, pageY];
+    state.origin = [pageX - locationX, pageY - locationY];
+    state.pull.start(pageX, timestamp);
+    // A finger stops a block that turns.
+    if (state.world) state.world.spin = 0;
+    clearTimeout(state.timer);
     onHold(true);
+  };
+  /** One more finger is on the block: two fingers are never a tap. */
+  const addFinger = ({ nativeEvent: { touches } }: GestureResponderEvent) => {
+    if (touches.length > 1) pinch(touches);
   };
   const pinch = (touches: GestureResponderEvent['nativeEvent']['touches']) => {
     const state = engine.current;
     const [a, b] = [touches[0]!, touches[1]!];
-    const next = { apart: Math.hypot(a.pageX - b.pageX, a.pageY - b.pageY), y: (a.locationY + b.locationY) / 2 };
+    const at: Point = [
+      (a.pageX + b.pageX) / 2 - state.origin[0],
+      (a.pageY + b.pageY) / 2 - state.origin[1] - state.inset,
+    ];
+    const next = { apart: Math.hypot(a.pageX - b.pageX, a.pageY - b.pageY), at };
     const { pinch: before, world } = state;
     state.pinch = next;
     state.dragged = true;
     if (!before || !world || before.apart < 1) return;
-    zoomWorld(world, next.apart / before.apart, next.y - state.inset, next.y - before.y);
+    zoomWorld(world, next.apart / before.apart, before.at, [at[0] - before.at[0], at[1] - before.at[1]]);
     run();
   };
   const move = ({ nativeEvent }: GestureResponderEvent) => {
     const state = engine.current;
     if (nativeEvent.touches.length > 1) return pinch(nativeEvent.touches);
+    const finger: Point = [nativeEvent.pageX, nativeEvent.pageY];
     // The finger that stays after a pinch starts a new move: the block must not jump to it.
     if (state.pinch) {
       state.pinch = undefined;
-      state.finger = [nativeEvent.pageX, nativeEvent.pageY];
+      state.finger = finger;
+      state.pull.start(finger[0], nativeEvent.timestamp);
       return;
     }
-    const [dx, dy] = [nativeEvent.pageX - state.finger[0], nativeEvent.pageY - state.finger[1]];
+    state.pull.move(finger[0], nativeEvent.timestamp);
+    const [dx, dy] = [finger[0] - state.finger[0], finger[1] - state.finger[1]];
     if (!state.world || (!state.dragged && Math.hypot(dx, dy) < TAP)) return;
+    state.finger = finger;
+    // The first move only starts the turn: the block must not jump by the length of a tap.
+    if (state.dragged) turnWorld(state.world, dx, dy);
     state.dragged = true;
-    state.finger = [nativeEvent.pageX, nativeEvent.pageY];
-    turnWorld(state.world, dx, dy);
     run();
   };
   const faceLater = () => {
@@ -462,16 +489,22 @@ export function BlockView({
     }, FACE_MS);
   };
   const end = ({ nativeEvent }: GestureResponderEvent) => {
-    const wasDragged = engine.current.dragged;
+    const { world, inset: drawn, dragged: wasDragged, pinch: wasPinched, pull } = engine.current;
     engine.current.dragged = false;
     engine.current.pinch = undefined;
     onHold(false);
+    if (world) endZoom(world);
+    if (world && wasDragged && !wasPinched) spinWorld(world, pull.speed(nativeEvent.timestamp));
     run();
     faceLater();
     if (wasDragged) return;
     // The block is where the last frame drew it, also while the header changes its height.
-    const { world, inset: drawn } = engine.current;
     const key = world && pieceAt(targetsOf(world), [nativeEvent.locationX, nativeEvent.locationY - drawn]);
+    // With a sheet over the block, this tap closes the sheet, and the whole block comes back with it.
+    if (world && !key && !world.focus && world.zoom > 1) {
+      resetZoom(world);
+      return run();
+    }
     onOpen(key || undefined);
   };
   const cancel = () => {
@@ -503,6 +536,7 @@ export function BlockView({
         onMoveShouldSetResponder={() => true}
         onResponderTerminationRequest={() => false}
         onResponderGrant={start}
+        onResponderStart={addFinger}
         onResponderMove={move}
         onResponderRelease={end}
         onResponderTerminate={cancel}

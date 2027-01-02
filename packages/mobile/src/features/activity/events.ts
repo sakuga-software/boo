@@ -21,6 +21,8 @@ export interface ActivityEvent {
   at: string;
   /** The pull request is ready to merge: the row has a Merge button. */
   canMerge?: boolean;
+  /** The person marked it as read alone, before the events of the repositories that did not show. */
+  read?: boolean;
 }
 
 type Report = PullRequestReport;
@@ -128,7 +130,13 @@ export const MAX_EVENTS = 200;
 export const withEvents = (log: ActivityLog, events: readonly ActivityEvent[]): ActivityLog =>
   events.length === 0 ? log : { ...log, events: [...events, ...log.events].slice(0, MAX_EVENTS) };
 
-export const isUnread = (log: ActivityLog, event: ActivityEvent) => event.at > log.readAt;
+export const isUnread = (log: ActivityLog, event: ActivityEvent) => !event.read && event.at > log.readAt;
+
+/** The log after the person marks as read the events that show. The unread ones of a hidden repository stay unread. */
+export function withRead(log: ActivityLog, shows: (event: ActivityEvent) => boolean, now: Date): ActivityLog {
+  if (log.events.every((event) => shows(event) || !isUnread(log, event))) return { ...log, readAt: now.toISOString() };
+  return { ...log, events: log.events.map((event) => (shows(event) ? { ...event, read: true } : event)) };
+}
 
 export const unreadCount = (log: ActivityLog) => log.events.filter((event) => isUnread(log, event)).length;
 

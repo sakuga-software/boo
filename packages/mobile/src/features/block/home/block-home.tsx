@@ -1,7 +1,7 @@
 import type { PullRequestReport } from '@sakuga-software/boo-core/report';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Pressable,
@@ -19,6 +19,8 @@ import { CiRow } from '@/features/pulls/jobs/ci-row';
 import { PullsFrame } from '@/features/pulls/list/pulls-frame';
 import { Ghost } from '@/ui/ghost';
 import { PullRow } from '@/features/pulls/list/pull-row';
+import { repoOfKey } from '@/features/pulls/filter/filter';
+import { useRepoFilter } from '@/features/pulls/filter/filter-context';
 import { usePullsContext } from '@/features/pulls/state/pulls-context';
 import { SHEET_HEIGHT } from '@/features/pulls/detail/sheet';
 import { triage } from '@/features/pulls/list/triage';
@@ -39,7 +41,7 @@ import { useMerged } from './use-merged';
 import { useOpened } from './use-opened';
 import { useSkin } from './use-skin';
 import type { Skin } from '../skins';
-import { itemsOf } from '../world/world';
+import { itemsOf, type Item } from '../world/world';
 
 const FEW_ROWS = 3;
 const SKIN_NAMES: Record<Skin, string> = {
@@ -53,6 +55,11 @@ const SKIN_NAMES: Record<Skin, string> = {
 const PAPER_INK = '#2A1A12';
 /** The height of the two lines of the title. */
 const TITLE = 62;
+
+/** The piece of a hidden repository: it keeps its place, but it does not stick out, and the block does not turn to it. */
+function outOfFilter({ glyph: _, ...item }: Item): Item {
+  return { ...item, ghost: true, kind: item.kind === 'needs' || item.kind === 'ready' ? 'progress' : item.kind };
+}
 
 const pieces = (count: number, one: string, more: string) => `${count} ${count === 1 ? one : more}`;
 
@@ -115,43 +122,56 @@ function Block({
   // The title goes away before it is under the header.
   const titleOpacity = scrolled.interpolate({ inputRange: [0, 40], outputRange: [1, 0], extrapolate: 'clamp' });
   const [showsDrafts, setShowsDrafts] = useState(true);
-  const { reports } = view;
+  const { shows } = useRepoFilter();
+  const reports = useMemo(() => view.reports.filter(({ repo }) => shows(repo)), [view.reports, shows]);
   const [arrangement, setArrangement] = useState(0);
   // The date is enough for the merges: each tick of `now` must not make a new list.
   const today = dateOf(now);
   const memory = useMemory();
-  const { merges, ready, complete } = useMerged(reports, today, memory.saved?.pieces);
+  const { merges, ready, complete } = useMerged(view.reports, today, memory.saved?.pieces);
   const hasList = memory.loaded && ready;
-  const open = useMemo(() => itemsOf(reports), [reports]);
+  const open = useMemo(() => itemsOf(view.reports), [view.reports]);
   const all = useMemo(
     () => [...keptMerges(merges, open.length, new Date(`${today}T12:00:00`)), ...open],
     [merges, open, today],
   );
+  const isShown = useCallback((key: string) => shows(repoOfKey(key)), [shows]);
+  // A link can open a pull request of a hidden repository: its piece shows as long as it is open.
+  const guest = opened && !isShown(opened) ? opened : undefined;
   const items = useMemo(
-    () => (showsDrafts ? all : all.map((item) => (item.kind === 'draft' ? { ...item, ghost: true } : item))),
-    [all, showsDrafts],
+    () =>
+      all.map((item) => {
+        if (!isShown(item.key) && item.key !== guest) return outOfFilter(item);
+        return item.kind === 'draft' && !showsDrafts ? { ...item, ghost: true } : item;
+      }),
+    [all, showsDrafts, isShown, guest],
   );
-  const away = useAway(hasList ? all : undefined, memory.saved, now);
+  const shown = useMemo(() => all.filter(({ key }) => isShown(key)), [all, isShown]);
+  const away = useAway(hasList ? shown : undefined, memory.saved, now);
 
   const { needs, ready: mergeable } = triage(reports, now);
   const waiting = [
     ...needs.map((report) => ({ report, group: 'needs' as const })),
     ...mergeable.map((report) => ({ report, group: 'ready' as const })),
   ];
-  const moving = all.filter(({ kind }) => kind === 'progress').length;
-  const drafts = all.filter(({ kind }) => kind === 'draft').length;
+  const moving = shown.filter(({ kind }) => kind === 'progress').length;
+  const drafts = shown.filter(({ kind }) => kind === 'draft').length;
 
   let headline = 'All is well';
   if (needs.length > 0) headline = pieces(needs.length, 'piece needs you', 'pieces need you');
   else if (mergeable.length > 0) headline = pieces(mergeable.length, 'piece to merge', 'pieces to merge');
-  if (all.length === 0) headline = 'No pull request';
+  if (shown.length === 0) headline = 'No pull request';
   const hasSky = realmOf(skin) !== undefined;
   const title = hasSky ? PALETTES.dark : palette;
   const shadow = hasSky && styles.onSky;
   const facts: { icon: IconName; color: string; text: string }[] = [
     { icon: 'check', color: title.tones.green, text: `${mergeable.length} ready` },
     { icon: 'reviewing', color: title.tones.blue, text: `${moving} in progress` },
-    { icon: 'merged', color: title.tones.magenta, text: `${mergedOn(merges, today)} merged today` },
+    {
+      icon: 'merged',
+      color: title.tones.magenta,
+      text: `${mergedOn(new Map([...merges].filter(([key]) => isShown(key))), today)} merged today`,
+    },
   ];
 
   const show = (report: PullRequestReport) => {
@@ -165,7 +185,7 @@ function Block({
       if (opened && router.canGoBack()) router.back();
       return;
     }
-    const report = reports.find((item) => reportKey(item) === key);
+    const report = view.reports.find((item) => reportKey(item) === key);
     if (report) return show(report);
     const merge = merges.get(key);
     if (!merge) return;

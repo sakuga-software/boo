@@ -100,5 +100,7 @@ export function usePulls(
     return () => clearInterval(timer);
   }, [session, active, live, read]);
 
-  return { pulls, live, refresh: () => void read(true) };
+  const reread = useCallback(() => void read(false), [read]);
+
+  return { pulls, live, refresh: () => void read(true), reread };
 }

@@ -38,7 +38,7 @@ interface FakeGitHub extends GitHubApi {
   /** The writes of the actions of the phone. */
   writes: string[];
   /** The error of the next writes, one for each. Undefined: the write works. */
-  writeRefusals: (GitHubError | undefined)[];
+  writeRefusals: (Error | undefined)[];
 }
 
 const USERS = new Map([
@@ -1435,6 +1435,19 @@ test('a token that GitHub refuses ends the session, also after a first run that 
   assert.deepEqual(gitHub.writes, ['ghu_alice rerun acme/web 1']);
   assert.equal((await act('/rerun', ACTION)).status, 401);
   assert.equal(gitHub.writes.length, 1);
+});
+
+test('a network that fails after a first run still says what started', async (t) => {
+  const { act, gitHub, changes } = await startWithPull(t, TWO_RUNS);
+  gitHub.writeRefusals = [undefined, new TypeError('fetch failed')];
+  assert.deepEqual(await act('/rerun', ACTION), {
+    status: 202,
+    body: { jobs: ['e2e', 'unit'], refused: 'GitHub did not answer' },
+  });
+  assert.deepEqual(changes, ['pull_request acme/web#7']);
+  gitHub.writeRefusals = [new TypeError('fetch failed'), new TypeError('fetch failed')];
+  const none = await act('/rerun', ACTION);
+  assert.deepEqual([none.status, none.body.code], [502, 'github']);
 });
 
 test('two reruns at the same time start the jobs one time', async (t) => {

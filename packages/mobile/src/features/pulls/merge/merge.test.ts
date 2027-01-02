@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { canMergeIn, mergedDetail, mergePull, type MergeRequest } from './merge';
+import { canMergeIn, mergedDetail, mergePull, type MergeRequest, mergeHold } from './merge';
 
 const connection = { url: 'https://relay.test', session: 'session-1', login: 'mheaus' };
 const request: MergeRequest = {
@@ -76,4 +76,27 @@ test('the sheet says how the merge went, and whether the App can merge in an acc
   assert.equal(canMergeIn(installations, 'sakuga-software'), true);
   assert.equal(canMergeIn(installations, 'mheaus'), undefined);
   assert.equal(canMergeIn(undefined, 'acme'), undefined);
+});
+
+test('a relay with no route for the merge is an old relay, not a failure', async () => {
+  const fetchFn = (async () =>
+    new Response(JSON.stringify({ error: 'No route for POST /merge' }), { status: 404 })) as unknown as typeof fetch;
+  const result = await mergePull({ url: 'https://relay.test', session: 's', login: 'alice' }, fetchFn, {
+    repo: 'acme/web',
+    number: 7,
+    method: 'squash',
+    deleteBranch: true,
+    sha: 'a',
+  });
+  assert.deepEqual(result, { status: 'no-write', message: 'This relay cannot merge: update it.' });
+});
+
+test('the merge waits for a pull request that is ready, on the head that the person saw', () => {
+  const ready = { state: 'ready to merge', headSha: 'a' };
+  assert.equal(mergeHold(ready, 'a'), undefined);
+  assert.equal(mergeHold(ready, undefined), undefined);
+  assert.equal(mergeHold(ready, 'b')?.title, 'A new commit came');
+  assert.equal(mergeHold({ ...ready, state: 'checks failing' }, 'a')?.detail, 'It is now: checks failing.');
+  assert.equal(mergeHold({ state: 'merged', headSha: 'b' }, 'a')?.title, 'Already merged');
+  assert.equal(mergeHold({ state: 'closed', headSha: 'a' }, 'a')?.title, 'This pull request is closed');
 });
