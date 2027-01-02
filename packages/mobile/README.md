@@ -133,12 +133,12 @@ The first tab shows all the pull requests as one block (`src/features/block`), a
   moves nothing, and the walls keep the color of the state. The sky follows the hour and the season of the phone.
   In the haunted manor, which is almost black, the state is in the light of the windows and in what flows on the walls.
   A world says the state too: somebody works behind the windows of a pull request in progress, a mark is a lamp in front of the
-  roofs, a draft has a scaffold, a merged piece has its lights off, and a merge sends three lamps in the sky. Red is only for
+  roofs, a draft has bare walls with holes for its windows, a merged piece has its lights off, and a merge sends three lamps in the sky. Red is only for
   what waits for the person. A roof that would hide a mark becomes a terrace, and no tree is higher than the base of the walls
   behind it: the tests check both, for each world.
 - **To add a world**, make a folder beside `realm/japan` with its colors (`look.ts`), its sky, its garden and its `Craft`: how a
   wall, a roof, a terrace and a window look. `realm/engine` does the rest: `house.ts` knows which walls show and where a roof
-  fits, and `facade.ts`, `roofs.ts`, `props.ts`, `plants.ts`, `water.ts` and `landscape.ts` have the parts that worlds share.
+  fits, `brackets.ts` holds the floors that hang on the walls beside them, and `facade.ts`, `roofs.ts`, `props.ts`, `plants.ts`, `water.ts` and `landscape.ts` have the parts that worlds share.
   [`assets/realms`](assets/realms/README.md) says how to make the pictures.
 - **The size and the type.** The count of cubes, from 2 to 12, shows the lines that change. The type of the title gives the way to
   grow (`shape.ts`): a `feat` has arms, a `fix` is long with a bend, a `refactor` or a `perf` turns at each cube, a `chore`, a
