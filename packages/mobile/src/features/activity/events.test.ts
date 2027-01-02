@@ -184,6 +184,8 @@ test('« mark all read » with a filter keeps the events of the hidden repositor
     some.events.map((one) => isUnread(some, one)),
     [false, true],
   );
+  // The phone keeps what the person read.
+  assert.deepEqual(parseLog(JSON.stringify(some), now), some);
   const all = withRead(some, () => true, now);
   assert.equal(unreadCount(all), 0);
   assert.equal(all.readAt, now.toISOString());

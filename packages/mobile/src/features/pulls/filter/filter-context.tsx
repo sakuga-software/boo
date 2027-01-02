@@ -23,6 +23,8 @@ const FilterContext = createContext<RepoFilter>({
   clear: () => {},
 });
 
+const NONE: Choice = [];
+
 // One file for each login, as for the block: another account has other repositories.
 const fileOf = (login: string) => new File(Paths.document, `repositories-${encodeURIComponent(login)}.json`);
 
@@ -47,7 +49,7 @@ export function FilterProvider({ children }: { children: ReactNode }) {
     login: string | undefined;
     choice: Choice;
   }>({ login: undefined, choice: [] });
-  // The file is read before the first show of the block: its pieces must not change just after.
+  // One small read for each login, before the first show of the block: after it, the pieces would change on the screen.
   if (stored.login !== login) setStored({ login, choice: login ? readChoice(login) : [] });
   const choice = stored.login === login ? stored.choice : NONE;
   const reports = pulls.state?.reports;
@@ -78,7 +80,5 @@ export function FilterProvider({ children }: { children: ReactNode }) {
   );
   return <FilterContext.Provider value={value}>{children}</FilterContext.Provider>;
 }
-
-const NONE: Choice = [];
 
 export const useRepoFilter = () => useContext(FilterContext);
