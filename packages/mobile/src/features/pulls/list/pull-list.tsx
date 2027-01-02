@@ -13,11 +13,24 @@ import { CiRow } from '../jobs/ci-row';
 import { PullsFrame } from './pulls-frame';
 import { Ghost } from '@/ui/ghost';
 import { PullRow } from './pull-row';
+import { PieceShelf } from '../piece/piece-shelf';
+import { mergedPiece } from '../piece/piece-view';
 import { triage, type Group } from './triage';
+import { dateOf } from '@/features/day/day';
+import { useDay } from '@/features/day/use-day';
 import { reportKey, routeOf } from '../view';
 
-const TITLES: Record<Group, string> = { needs: 'Needs you', ready: 'Ready to merge', reviewing: 'Reviewing' };
-const TILES: Record<Group, string> = { needs: 'Needs you', ready: 'Ready', reviewing: 'Reviewing' };
+/** The sections of the list. A draft is apart, as its grey piece in the block. */
+type Section = 'needs' | 'ready' | 'moving' | 'drafts';
+const TITLES: Record<Section, string> = {
+  needs: 'Needs you',
+  ready: 'Ready to merge',
+  moving: 'In progress',
+  drafts: 'Drafts',
+};
+const TILES = { needs: 'Needs you', ready: 'Ready', moving: 'In progress' } as const;
+const GROUPS: Record<Section, Group> = { needs: 'needs', ready: 'ready', moving: 'reviewing', drafts: 'reviewing' };
+const SHELF = { size: 24, max: 5 };
 
 /** The pull requests that the relay follows for the user, in three groups. Pull it down to read it again. */
 export function PullList() {
@@ -30,7 +43,7 @@ function Groups({ view }: { view: Extract<ListView, { at: Date }> }) {
   const { pulls, refresh } = usePullsContext();
   const now = useNow();
   const scroll = useRef<ScrollView>(null);
-  const [offsets, setOffsets] = useState<Partial<Record<Group, number>>>({});
+  const [offsets, setOffsets] = useState<Partial<Record<Section, number>>>({});
 
   const open = (report: PullRequestReport) =>
     router.push({ pathname: '/pull/[owner]/[repo]/[number]', params: routeOf(report) });
@@ -40,17 +53,24 @@ function Groups({ view }: { view: Extract<ListView, { at: Date }> }) {
   const { shows } = useRepoFilter();
   const reports = view.reports.filter(({ repo }) => shows(repo));
   const groups = triage(reports, now);
-  const counts: Record<Group, number> = {
-    needs: groups.needs.length,
-    ready: groups.ready.length,
-    reviewing: groups.reviewing.length,
+  const rows: Record<Section, readonly PullRequestReport[]> = {
+    needs: groups.needs,
+    ready: groups.ready,
+    moving: groups.reviewing.filter(({ isDraft }) => !isDraft),
+    drafts: groups.reviewing.filter(({ isDraft }) => isDraft),
   };
-  const countColor: Record<Group, string> = {
-    needs: counts.needs > 0 ? palette.tones.red : palette.muted,
-    ready: palette.tones.green,
-    reviewing: palette.tones.cyan,
+  const colorOf = (group: Section, color: string) => (rows[group].length > 0 ? color : palette.muted);
+  const countColor: Record<Section, string> = {
+    needs: colorOf('needs', palette.tones.red),
+    ready: colorOf('ready', palette.tones.green),
+    moving: colorOf('moving', palette.tones.blue),
+    drafts: palette.muted,
   };
-  const section = (group: Group) => (
+  // The list of the relay loses a merge after some minutes. Its history keeps it, as for the block.
+  const day = useDay(dateOf(now), view.at.getTime());
+  const merges = day.status === 'ready' ? day.work.merged.filter(({ repo }) => shows(repo)) : undefined;
+  const merged = merges?.length ?? groups.mergedToday;
+  const section = (group: Section) => (
     <View
       key={group}
       style={styles.section}
@@ -62,10 +82,10 @@ function Groups({ view }: { view: Extract<ListView, { at: Date }> }) {
       <GroupTitle
         palette={palette}
         title={TITLES[group]}
-        count={String(counts[group])}
+        count={String(rows[group].length)}
         countColor={countColor[group]}
       />
-      {group === 'needs' && counts.needs === 0 ? (
+      {group === 'needs' && rows.needs.length === 0 ? (
         <Card palette={palette} style={styles.clear}>
           <Ghost palette={palette} size={28} resting />
           <View style={styles.text}>
@@ -79,11 +99,11 @@ function Groups({ view }: { view: Extract<ListView, { at: Date }> }) {
         </Card>
       ) : (
         <Card palette={palette}>
-          {groups[group].map((report, index) => (
+          {rows[group].map((report, index) => (
             <PullRow
               key={reportKey(report)}
               report={report}
-              group={group}
+              group={GROUPS[group]}
               index={index}
               palette={palette}
               at={view.at}
@@ -100,11 +120,11 @@ function Groups({ view }: { view: Extract<ListView, { at: Date }> }) {
   return (
     <>
       <View style={styles.tiles} accessibilityLabel="Jump to a group">
-        {(['needs', 'ready', 'reviewing'] as const).map((group) => (
+        {(['needs', 'ready', 'moving'] as const).map((group) => (
           <Pressable
             key={group}
             accessibilityRole="button"
-            accessibilityLabel={`${counts[group]} ${TILES[group]}`}
+            accessibilityLabel={`${rows[group].length} ${TILES[group]}`}
             onPress={() => scroll.current?.scrollTo({ y: offsets[group] ?? 0, animated: true })}
             style={({ pressed }) => [
               styles.tile,
@@ -113,7 +133,7 @@ function Groups({ view }: { view: Extract<ListView, { at: Date }> }) {
             ]}
           >
             <Label weight={700} size={19} color={countColor[group]}>
-              {String(counts[group])}
+              {String(rows[group].length)}
             </Label>
             <Label weight={500} size={13} color={palette.text2} style={styles.shrink}>
               {TILES[group]}
@@ -130,8 +150,7 @@ function Groups({ view }: { view: Extract<ListView, { at: Date }> }) {
         refreshControl={<RefreshControl refreshing={pulls.refreshing} onRefresh={refresh} tintColor={palette.muted} />}
       >
         {section('needs')}
-        {counts.ready > 0 ? section('ready') : null}
-        {counts.reviewing > 0 ? section('reviewing') : null}
+        {(['ready', 'moving', 'drafts'] as const).map((group) => (rows[group].length > 0 ? section(group) : null))}
         <Pressable
           accessibilityRole="button"
           onPress={() => router.push('/day/today')}
@@ -144,9 +163,16 @@ function Groups({ view }: { view: Extract<ListView, { at: Date }> }) {
           <View style={styles.mergedIcon}>
             <Icon name="merged" size={14} color={palette.tones.magenta} />
           </View>
-          <Label size={14} color={palette.text2} style={styles.grow}>
-            {groups.mergedToday === 0 ? 'No merge today' : `${groups.mergedToday} merged today`}
+          <Label size={14} color={palette.text2} style={styles.mergedWords}>
+            {merged === 0 ? 'No merge today' : `${merged} merged today`}
           </Label>
+          {merges ? (
+            <PieceShelf
+              pieces={merges.map((pull) => ({ key: reportKey(pull), ...mergedPiece(pull) }))}
+              {...SHELF}
+              palette={palette}
+            />
+          ) : null}
           <Icon name="chevronRight" size={14} color={palette.muted} />
         </Pressable>
       </ScrollView>
@@ -155,43 +181,16 @@ function Groups({ view }: { view: Extract<ListView, { at: Date }> }) {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 16,
-    paddingBottom: 8,
-    minHeight: 44,
-  },
-  brand: { letterSpacing: -0.44 },
-  live: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  bell: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  liveDot: { width: 7, height: 7, borderRadius: 4 },
-  banner: { paddingHorizontal: 16, paddingBottom: 10 },
   tiles: { flexDirection: 'row', gap: 6, paddingHorizontal: 16, paddingBottom: 12 },
   tile: {
     flex: 1,
-    height: 44,
+    minHeight: 44,
     borderRadius: 12,
     paddingHorizontal: 10,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
-  ci: {
-    minHeight: 44,
-    marginHorizontal: 16,
-    marginBottom: 12,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  ciCounts: { flex: 1, minWidth: 0, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', columnGap: 12 },
-  ciCount: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   content: { paddingHorizontal: 16, paddingBottom: 20, gap: 16 },
   section: { gap: 6 },
   clear: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 14 },
@@ -205,25 +204,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
   },
+  mergedWords: { flexGrow: 1, flexShrink: 0 },
   mergedIcon: { width: 26, alignItems: 'center' },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16, padding: 24 },
-  centered: { textAlign: 'center' },
   grow: { flex: 1 },
   shrink: { flexShrink: 1 },
   pressed: { opacity: 0.6 },
-  toast: {
-    position: 'absolute',
-    left: 12,
-    right: 12,
-    bottom: 12,
-    paddingVertical: 6,
-    paddingLeft: 14,
-    paddingRight: 6,
-    borderRadius: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    boxShadow: '0 10px 30px rgba(10,6,20,0.28)',
-  },
-  toastLink: { height: 36, paddingHorizontal: 12, justifyContent: 'center' },
 });

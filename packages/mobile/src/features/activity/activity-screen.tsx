@@ -9,10 +9,11 @@ import { useRepoFilter } from '@/features/pulls/filter/filter-context';
 import { FilterButton, FilterPill } from '@/features/pulls/filter/filter-control';
 import { listView } from '@/features/pulls/list/list';
 import { usePullsContext } from '@/features/pulls/state/pulls-context';
+import type { Kind } from '@/features/block/world/world';
+import { PieceMark } from '@/features/pulls/piece/piece-mark';
 import { groupByDay, isUnread, type ActivityEvent } from './events';
-import { accountAvatar } from '@/ui/avatars';
 import { Icon } from '@/ui/icon';
-import { AvatarBadge, Card, divider, GroupTitle, Label, Pill, Segmented, Well } from '@/ui/kit';
+import { Card, divider, GroupTitle, Label, Pill, Segmented } from '@/ui/kit';
 import type { Palette } from '@/ui/theme';
 import { formatTime } from '@/ui/time';
 import { useNow } from '@/ui/use-now';
@@ -23,6 +24,9 @@ const routeOf = (event: ActivityEvent) => {
   const [owner, name] = repo!.split('/');
   return { owner: owner!, repo: name!, number: number! };
 };
+
+/** The color of the piece after the event, as the block shows it. */
+const KINDS: Partial<Record<ActivityEvent['tone'], Kind>> = { red: 'needs', green: 'ready', magenta: 'merged' };
 
 function EventRow({
   event,
@@ -48,29 +52,33 @@ function EventRow({
         onPress={onOpen}
         style={({ pressed }) => [styles.main, pressed && styles.pressed]}
       >
-        {event.actor ? (
-          <AvatarBadge
-            palette={palette}
-            avatar={accountAvatar(event.actor, palette.scheme)}
-            size={30}
-            badge={{ icon: event.icon, color }}
-          />
-        ) : (
-          <Well palette={palette} icon={event.icon} color={color} />
-        )}
+        <PieceMark
+          piece={{
+            title: event.title,
+            number: Number(event.key.slice(event.key.lastIndexOf('#') + 1)),
+            kind: KINDS[event.tone] ?? 'progress',
+            ...(event.lines !== undefined && { lines: event.lines }),
+          }}
+          icon={event.icon}
+          color={color}
+          palette={palette}
+        />
         <View style={styles.text}>
-          <Label weight={unread ? 700 : 500} size={14} color={palette.text}>
-            {event.what}
+          <View style={styles.what}>
+            <Label weight={unread ? 700 : 600} size={15} color={palette.text} lines={2} style={styles.grow}>
+              {event.what}
+            </Label>
+            <Label size={12} color={palette.muted}>
+              {formatTime(new Date(event.at))}
+            </Label>
+            <View style={[styles.dot, { backgroundColor: unread ? palette.accent : 'transparent' }]} />
+          </View>
+          <Label size={14} color={palette.text2} lines={2}>
+            {event.title}
           </Label>
           <Label size={13} color={palette.muted}>
-            {`${event.name} · ${event.title}`}
+            {event.name}
           </Label>
-        </View>
-        <View style={styles.side}>
-          <Label size={12} color={palette.muted}>
-            {formatTime(new Date(event.at))}
-          </Label>
-          <View style={[styles.dot, { backgroundColor: unread ? palette.accent : 'transparent' }]} />
         </View>
       </Pressable>
       {event.canMerge ? (
@@ -238,12 +246,12 @@ const styles = StyleSheet.create({
     minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    paddingVertical: 9,
+    gap: 12,
+    paddingVertical: 10,
     paddingLeft: 12,
   },
   text: { flex: 1, minWidth: 0, gap: 1 },
-  side: { alignItems: 'flex-end', gap: 5 },
+  what: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   dot: { width: 8, height: 8, borderRadius: 4 },
   empty: { paddingVertical: 32, paddingHorizontal: 12, alignItems: 'center', gap: 6 },
   centered: { textAlign: 'center' },

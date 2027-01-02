@@ -168,6 +168,15 @@ The first tab shows all the pull requests as one block (`src/features/block`), a
   motion gets fewer pixels (`pace.ts`). A world takes more than 100 MB in the graphics chip, so it leaves the chip when
   another style takes its place.
 
+## The pieces outside the block
+
+Each row of the list, of the activity and of the day shows **the piece of its pull request** (`features/pulls/piece`): the size,
+the family and the color that it has in the block, with its state as a small icon. So red, green, blue, grey and violet say
+the same thing on each screen. The day shows all its pieces together, and the list shows the ones of today.
+
+The shape is not the one of the block: there, a piece also fits its neighbors, and **Arrange** changes it. Here it grows alone,
+always in the same way, so a person can know it again. It is some SVG paths and costs less than 1 ms.
+
 ## Filter by repository
 
 The button beside the bell opens the repositories (`features/pulls/filter`). The block, the list and the activity show the
