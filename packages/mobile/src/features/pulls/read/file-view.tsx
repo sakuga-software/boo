@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useRef } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { changeGround, INK_COLORS } from './code-colors';
 import type { DiffRow } from './diff';
@@ -25,21 +25,23 @@ export const FileHeader = memo(function FileHeader({
 }: {
   section: FileSection;
   palette: Palette;
-  /** `y`: where the finger is on the screen. */
-  onPress: (path: string, y: number) => void;
+  /** `top`: where the name is on the screen. */
+  onPress: (path: string, top: number) => void;
 }) {
+  const name = useRef<View>(null);
   const slash = file.path.lastIndexOf('/');
   const folder = file.path.slice(0, Math.max(0, slash));
   const word = risk ?? made;
   return (
     <Pressable
+      ref={name}
       accessibilityRole="header"
       accessibilityState={{ expanded: !folded }}
       accessibilityLabel={[word, file.path, file.status, `${file.additions} added`, `${file.deletions} removed`]
         .filter(Boolean)
         .join(', ')}
       accessibilityHint={folded ? 'Opens the file' : 'Folds the file'}
-      onPress={({ nativeEvent }) => onPress(file.path, nativeEvent.pageY)}
+      onPress={() => name.current?.measureInWindow((_, top) => onPress(file.path, top))}
       style={[styles.header, { backgroundColor: palette.surface2, borderColor: palette.barLine }]}
     >
       <View style={folded ? undefined : styles.turned}>
