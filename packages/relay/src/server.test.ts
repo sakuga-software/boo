@@ -1386,6 +1386,27 @@ test('a rerun that GitHub refuses in part says what started, and a full refusal 
   assert.deepEqual(changes, []);
 });
 
+test('a token that GitHub refuses ends the session, also after a first run that started', async (t) => {
+  const { act, gitHub } = await startWithPull(t, TWO_RUNS);
+  gitHub.writeRefusals = [undefined, new GitHubError('GitHub answered 401', 401)];
+  assert.equal((await act('/rerun', ACTION)).status, 401);
+  assert.deepEqual(gitHub.writes, ['ghu_alice rerun acme/web 1']);
+  assert.equal((await act('/rerun', ACTION)).status, 401);
+  assert.equal(gitHub.writes.length, 1);
+});
+
+test('two reruns at the same time start the jobs one time', async (t) => {
+  const { act, gitHub } = await startWithPull(t, { checks: [job('e2e', 'failure', 1)] });
+  const { rerunFailedJobs } = gitHub;
+  gitHub.rerunFailedJobs = async (...args) => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    return rerunFailedJobs(...args);
+  };
+  const answers = await Promise.all([act('/rerun', ACTION), act('/rerun', ACTION)]);
+  assert.deepEqual(answers.map(({ status }) => status).sort(), [202, 409]);
+  assert.equal(gitHub.writes.length, 1);
+});
+
 test('an App with no Actions permission gives 403 no-write, and a failure of GitHub 502', async (t) => {
   const { act, gitHub } = await startWithPull(t, {
     checks: [job('e2e', 'failure', 1)],

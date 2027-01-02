@@ -198,31 +198,34 @@ export function createActions({ gitHub, access, store, reports, tracker, now }: 
     const runs = failedRuns(target.report, target.snapshot.checks);
     if (runs.length === 0) throw new HttpError(409, 'No failed job of GitHub Actions on this commit', 'nothing');
     const key = `${target.repo}#${target.number}`.toLowerCase();
-    if (running.has(key)) throw new HttpError(409, 'The relay runs these jobs again now', 'too-soon');
-    running.add(key);
-    try {
-      const done = await asWriter(session, target, async (token) => {
-        const jobs: string[] = [];
-        let refusal: GitHubError | undefined;
-        for (const { run, jobs: names } of runs)
-          try {
-            await gitHub.rerunFailedJobs(token, target.repo, run);
-            jobs.push(...names);
-          } catch (error) {
-            if (!(error instanceof GitHubError) || (error.status === 401 && jobs.length === 0)) throw error;
-            refusal ??= error;
-          }
-        if (jobs.length === 0) throw refusal!;
-        return {
-          jobs,
-          refused: refusal ? (refusal.detail ?? `GitHub answered ${refusal.status}`) : null,
-        };
-      });
-      readAgain(target);
-      return done;
-    } finally {
-      running.delete(key);
-    }
+    const done = await asWriter(session, target, async (token) => {
+      // The guard comes after the check of the rights: a user with no right must not hold it.
+      if (running.has(key)) throw new HttpError(409, 'The relay runs these jobs again now', 'too-soon');
+      running.add(key);
+      try {
+        return await rerunEach(token, target.repo, runs);
+      } finally {
+        running.delete(key);
+      }
+    });
+    readAgain(target);
+    return done;
+  }
+
+  async function rerunEach(token: string, repo: string, runs: ReturnType<typeof failedRuns>) {
+    const jobs: string[] = [];
+    let refusal: GitHubError | undefined;
+    for (const { run, jobs: names } of runs)
+      try {
+        await gitHub.rerunFailedJobs(token, repo, run);
+        jobs.push(...names);
+      } catch (error) {
+        // A 401 ends the session, also after a first run that started.
+        if (!(error instanceof GitHubError) || error.status === 401) throw error;
+        refusal ??= error;
+      }
+    if (refusal && jobs.length === 0) throw refusal;
+    return { jobs, refused: refusal ? (refusal.detail ?? `GitHub answered ${refusal.status}`) : null };
   }
 
   async function ask(session: Session, body: unknown): Promise<{ reviewer: string; how: Ask['kind'] }> {
@@ -235,20 +238,19 @@ export function createActions({ gitHub, access, store, reports, tracker, now }: 
     const requests = requestStates(target.snapshot, target.settings, new Date(now()));
     if (!askStateOf(reviewer, requests, target.settings).can)
       throw new HttpError(409, `${reviewer.login} has nothing new to review, or reviews now`, 'nothing');
-    for (const [key, at] of asked) if (now() - at >= ASK_AGAIN_MS) asked.delete(key);
     const key = `${target.repo}#${target.number} ${reviewer.login}`.toLowerCase();
-    if (asked.has(key)) throw new HttpError(409, `${reviewer.login} got a request a moment ago`, 'too-soon');
-    asked.set(key, now());
-    try {
-      await asWriter(session, target, (token) =>
-        how.kind === 'comment'
-          ? gitHub.comment(token, target.repo, target.number, how.body)
-          : gitHub.requestReview(token, target.repo, target.number, how.login),
-      );
-    } catch (error) {
-      asked.delete(key);
-      throw error;
-    }
+    await asWriter(session, target, async (token) => {
+      for (const [old, at] of asked) if (now() - at >= ASK_AGAIN_MS) asked.delete(old);
+      if (asked.has(key)) throw new HttpError(409, `${reviewer.login} got a request a moment ago`, 'too-soon');
+      asked.set(key, now());
+      try {
+        if (how.kind === 'comment') await gitHub.comment(token, target.repo, target.number, how.body);
+        else await gitHub.requestReview(token, target.repo, target.number, how.login);
+      } catch (error) {
+        asked.delete(key);
+        throw error;
+      }
+    });
     readAgain(target);
     return { reviewer: reviewer.login, how: how.kind };
   }
