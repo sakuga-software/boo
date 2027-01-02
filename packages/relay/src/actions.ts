@@ -221,8 +221,8 @@ export function createActions({ gitHub, access, store, reports, tracker, now }: 
         jobs.push(...names);
       } catch (error) {
         // A 401 ends the session, also after a first run that started.
-        if (!(error instanceof GitHubError) || error.status === 401) throw error;
-        refusal ??= error;
+        if (error instanceof GitHubError && error.status === 401) throw error;
+        refusal ??= error instanceof GitHubError ? error : new GitHubError(String(error), 502, 'GitHub did not answer');
       }
     if (refusal && jobs.length === 0) throw refusal;
     return { jobs, refused: refusal ? (refusal.detail ?? `GitHub answered ${refusal.status}`) : null };
