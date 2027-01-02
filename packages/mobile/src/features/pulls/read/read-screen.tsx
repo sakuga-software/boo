@@ -144,15 +144,16 @@ export function ReadScreen() {
   const [headerEnd, setHeaderEnd] = useState(0);
   const fold = useCallback(
     (path: string, y: number) => {
+      const sectionIndex = sections.findIndex(({ key }) => key === path);
+      // The name of a file that scrolls is at the top, far under its place. The list goes back to this place first, or it
+      // would show other files after the fold. It does not know the place of a name, only the one of the first lines.
+      if (!sections[sectionIndex]?.folded && y <= headerEnd + NAME_HEIGHT)
+        list.current?.scrollToLocation({ sectionIndex, itemIndex: 1, animated: false });
       setToggled((before) => {
         const next = new Set(before);
         if (!next.delete(path)) next.add(path);
         return next;
       });
-      // The name of a file that scrolls stays at the top. After the fold, its real place is above the screen.
-      if (y > headerEnd + NAME_HEIGHT) return;
-      const sectionIndex = sections.findIndex(({ key }) => key === path);
-      requestAnimationFrame(() => list.current?.scrollToLocation({ sectionIndex, itemIndex: 0, animated: false }));
     },
     [headerEnd, sections],
   );

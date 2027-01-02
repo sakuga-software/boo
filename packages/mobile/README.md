@@ -177,9 +177,18 @@ of the relay (`src/features/pulls/read/reading.ts`):
   files, and no mark « critical » or « needs human review » in a review or in the description. The details and the
   merge sheet show these marks too. In any
   other case, the screen says « Read it before you merge » or « Not ready to merge », with the reasons.
-- **The recordings and the pictures** open in the browser of the app. An attachment of GitHub opens in the browser
+- **The recordings and the pictures**: a picture shows here, and a tap opens it in the browser of the app. An attachment of GitHub opens in the browser
   of the phone, because a private one needs the GitHub session.
-- **The description**, without the sections of the review bots, and **the files** with their diff.
+- **The description**, without the sections of the review bots.
+- **The files, all open**, in the order that a person reads them (`files.ts`): the migrations and the CI workflows, the code,
+  the tests, the docs, then what a tool made. The name of a file stays at the top while its diff scrolls, and a tap folds
+  this file only. A lockfile, a snapshot and a generated file start folded, with the word that says why.
+- **The code has the colors of its language** (`highlight.ts`, with [Prism](https://prismjs.com), 24 languages and formats in
+  `languages.ts`). A green or a red ground and a sign say what changes, never the color of the letters, and a stronger
+  ground shows the part of a line that changed. Another language is a plain text.
+- **A long diff stays light.** The list draws and colors 24 lines at one time, and only near the screen (`sections.ts`). The
+  indentation that all the lines of a hunk have goes away. The relay gives 300 files and 24 000 characters for each diff at
+  most, and the screen says it when something is not there.
 
 **Merge** on this screen sends the commit that the person read: if a push came after, GitHub refuses the merge. A
 relay older than `GET /pull` gives a message and the link to GitHub.

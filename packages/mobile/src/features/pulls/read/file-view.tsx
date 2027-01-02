@@ -12,6 +12,8 @@ import { Label } from '@/ui/kit';
 import type { Palette } from '@/ui/theme';
 
 export const MONO = Platform.select({ ios: 'Menlo', default: 'monospace' });
+/** A larger code has some letters on a line only. */
+const MAX_SCALE = 1.5;
 const MARKS = { add: '+', del: '−' } as const;
 const WORDS = { add: 'Added: ', del: 'Removed: ' } as const;
 
@@ -48,14 +50,23 @@ export const FileHeader = memo(function FileHeader({
           {file.path.slice(slash + 1)}
         </Label>
         {folder || word ? (
-          // The end of a path says more than its start.
-          <Text numberOfLines={1} ellipsizeMode="head" style={[font(400, 12), { color: palette.muted }]}>
+          <View style={styles.where}>
             {word ? (
-              <Text style={[font(700, 12), { color: risk ? palette.tones.yellow : palette.text2 }]}>{word}</Text>
+              <Label weight={700} size={12} color={risk ? palette.tones.yellow : palette.text2}>
+                {word}
+              </Label>
             ) : null}
-            {word && folder ? ' · ' : ''}
-            {folder}
-          </Text>
+            {folder ? (
+              // The end of a path says more than its start.
+              <Text
+                numberOfLines={1}
+                ellipsizeMode="head"
+                style={[font(400, 12), styles.folder, { color: palette.muted }]}
+              >
+                {folder}
+              </Text>
+            ) : null}
+          </View>
         ) : null}
       </View>
       {file.additions > 0 ? (
@@ -74,6 +85,7 @@ function Line({ row, spans, palette }: { row: DiffRow; spans: readonly Span[]; p
     return (
       <Text
         numberOfLines={1}
+        maxFontSizeMultiplier={MAX_SCALE}
         style={[styles.code, styles.hunk, { color: palette.muted, backgroundColor: palette.background }]}
       >
         {text || '…'}
@@ -91,8 +103,10 @@ function Line({ row, spans, palette }: { row: DiffRow; spans: readonly Span[]; p
         { borderLeftColor: tone ?? 'transparent', backgroundColor: change && changeGround(palette, change, 'line') },
       ]}
     >
-      <Text style={[styles.code, styles.mark, { color: tone }]}>{change ? MARKS[change] : ''}</Text>
-      <Text style={[styles.code, styles.text, { color: palette.text }]}>
+      <Text maxFontSizeMultiplier={MAX_SCALE} style={[styles.code, styles.mark, { color: tone }]}>
+        {change ? MARKS[change] : ''}
+      </Text>
+      <Text maxFontSizeMultiplier={MAX_SCALE} style={[styles.code, styles.text, { color: palette.text }]}>
         {spans.length === 0 ? ' ' : null}
         {spans.map(({ text: part, ink, changed }, index) =>
           ink || changed ? (
@@ -156,10 +170,12 @@ const styles = StyleSheet.create({
   },
   turned: { transform: [{ rotate: '90deg' }] },
   grow: { flex: 1, minWidth: 0 },
+  where: { flexDirection: 'row', gap: 6 },
+  folder: { flexShrink: 1 },
   code: { fontFamily: MONO, fontSize: 12, lineHeight: 18 },
   hunk: { paddingHorizontal: 21, paddingVertical: 4 },
   line: { flexDirection: 'row', borderLeftWidth: 3, paddingRight: 8 },
-  mark: { width: 18, textAlign: 'center' },
+  mark: { minWidth: 18, textAlign: 'center' },
   text: { flex: 1, minWidth: 0 },
   note: { paddingTop: 12, paddingHorizontal: 16 },
   centered: { textAlign: 'center' },
