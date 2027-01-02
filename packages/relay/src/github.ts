@@ -19,6 +19,10 @@ export interface Installation {
   account: string;
   /** The installation accepted the write permissions that a merge needs: Contents and Pull requests. */
   canMerge: boolean;
+  /** The installation accepted Actions write: the relay can run the failed jobs of a pull request again. */
+  canRerun: boolean;
+  /** The installation accepted Pull requests write: the relay can ask a reviewer for a review. */
+  canAsk: boolean;
 }
 
 export type MergeMethod = 'squash' | 'merge' | 'rebase';
@@ -56,6 +60,14 @@ export interface GitHubApi {
     merge: { method: MergeMethod; sha: string },
   ): Promise<string>;
   deleteBranch(accessToken: string, repo: string, branch: string): Promise<void>;
+  /** True if the user of the token can push to the repository. Each call reads GitHub: nothing keeps the answer. */
+  canWrite(accessToken: string, repo: string): Promise<boolean>;
+  /** Runs the failed jobs of a workflow run again, and the jobs that depend on them. */
+  rerunFailedJobs(accessToken: string, repo: string, run: number): Promise<void>;
+  /** Asks an account for a review, as the button of GitHub does. */
+  requestReview(accessToken: string, repo: string, number: number, login: string): Promise<void>;
+  /** Posts a comment in the conversation of a pull request. */
+  comment(accessToken: string, repo: string, number: number, body: string): Promise<void>;
 }
 
 // A phone reads the patches: a larger one is for GitHub in a browser.
@@ -112,7 +124,15 @@ export function gitHubApi(
     if (response.status === 204) return undefined as T;
     return (await response.json()) as T;
   };
-  const asUser = (token: string) => ({ headers: { authorization: `Bearer ${token}` } });
+  const asUser = (token: string) => ({
+    headers: { authorization: `Bearer ${token}` },
+  });
+  const post = (token: string, path: string, body: object) =>
+    request<unknown>(`${apiUrl}${path}`, {
+      method: 'POST',
+      headers: { ...asUser(token).headers, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
   const repoPath = (repo: string) => repo.split('/').map(encodeURIComponent).join('/');
 
   async function* pages<T>(url: string, token: string, key: string): AsyncGenerator<T> {
@@ -129,15 +149,17 @@ export function gitHubApi(
 
   const installations = async (token: string): Promise<Installation[]> => {
     const found: Installation[] = [];
-    for await (const item of pages<{ id: number; account: { login: string }; permissions?: Record<string, string> }>(
-      `${apiUrl}/user/installations`,
-      token,
-      'installations',
-    ))
+    for await (const item of pages<{
+      id: number;
+      account: { login: string };
+      permissions?: Record<string, string>;
+    }>(`${apiUrl}/user/installations`, token, 'installations'))
       found.push({
         id: item.id,
         account: item.account.login,
         canMerge: item.permissions?.contents === 'write' && item.permissions.pull_requests === 'write',
+        canRerun: item.permissions?.actions === 'write',
+        canAsk: item.permissions?.pull_requests === 'write',
       });
     return found;
   };
@@ -211,7 +233,13 @@ export function gitHubApi(
       let left = MAX_PATCHES_CHARS;
       for (let page = 1; ; page++) {
         const items = await request<
-          { filename: string; status: string; additions: number; deletions: number; patch?: string }[]
+          {
+            filename: string;
+            status: string;
+            additions: number;
+            deletions: number;
+            patch?: string;
+          }[]
         >(`${apiUrl}/repos/${repoPath(repo)}/pulls/${number}/files?per_page=100&page=${page}`, asUser(accessToken));
         for (const item of items) {
           const { patch, cut } = cutPatch(item.patch, Math.min(MAX_PATCH_CHARS, left));
@@ -245,6 +273,26 @@ export function gitHubApi(
         ...asUser(accessToken),
         method: 'DELETE',
       });
+    },
+
+    async canWrite(accessToken, repo) {
+      const body = await request<{ permissions?: { push?: boolean } }>(
+        `${apiUrl}/repos/${repoPath(repo)}`,
+        asUser(accessToken),
+      );
+      return body.permissions?.push === true;
+    },
+
+    async rerunFailedJobs(accessToken, repo, run) {
+      await post(accessToken, `/repos/${repoPath(repo)}/actions/runs/${run}/rerun-failed-jobs`, {});
+    },
+
+    async requestReview(accessToken, repo, number, login) {
+      await post(accessToken, `/repos/${repoPath(repo)}/pulls/${number}/requested_reviewers`, { reviewers: [login] });
+    },
+
+    async comment(accessToken, repo, number, body) {
+      await post(accessToken, `/repos/${repoPath(repo)}/issues/${number}/comments`, { body });
     },
   };
 }
