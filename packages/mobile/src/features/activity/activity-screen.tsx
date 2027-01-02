@@ -55,7 +55,7 @@ function EventRow({
         <PieceMark
           piece={{
             title: event.title,
-            number: Number(event.key.slice(event.key.lastIndexOf('#') + 1)),
+            number: Number(routeOf(event).number),
             kind: KINDS[event.tone] ?? 'progress',
             ...(event.lines !== undefined && { lines: event.lines }),
           }}
