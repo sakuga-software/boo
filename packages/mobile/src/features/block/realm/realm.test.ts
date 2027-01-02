@@ -118,6 +118,26 @@ for (const { name, realm } of WORLDS)
     }
   });
 
+for (const { name, realm } of WORLDS)
+  test(`${name}: a floor that hangs stands on the walls beside it, and no post goes down to the roofs`, () => {
+    let count = 0;
+    for (const size of [20, 36, 64])
+      for (let arrangement = 0; arrangement < 3; arrangement++) {
+        const world = createWorld(items(size), { width: 390, height: 420 });
+        for (let index = 0; index < arrangement; index++) arrangeWorld(world, items(size));
+        world.bodies = world.bodies.filter((body) => !body.leaves);
+        const used = usedIn(world);
+        const meshes = meshesOf(realm, world);
+        world.bodies.forEach((body, index) => {
+          const low = Math.min(...body.cells.map((cell) => cell[1]));
+          count += body.cells.filter(([x, y, z]) => y > 1 && !used(x, y - 1, z) && !used(x, y - 2, z)).length;
+          const foot = Math.min(...verticesOf(meshes[index]!.still).map(({ at }) => at[1]!));
+          assert.ok(foot >= low - 1.01, `${size} pieces, ${body.key}: a part ${low - foot} floors under it`);
+        });
+      }
+    assert.ok(count > 20, `${count} floors with more than one free floor under them`);
+  });
+
 test('the pictures of an atlas are in it, and they do not overlap', () => {
   for (const pictures of WORLDS.flatMap(({ atlas }) => [atlas.pictures, atlas.sky])) {
     const parts = Object.entries(pictures).map(([name, [u, v, width, height]]) => ({

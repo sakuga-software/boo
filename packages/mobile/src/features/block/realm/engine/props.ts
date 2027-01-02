@@ -1,8 +1,7 @@
 import type { Color } from '../../skins';
 import type { Face } from '../../world/mark';
 import { noise, type Cell } from '../../world/shape';
-import type { Beside } from './house';
-import type { Surroundings } from './realm';
+import type { BaseLook, WallJob } from './house';
 import { GROUND, radians, type Island } from './island';
 import { MODE } from './mode';
 import type { Vector } from './painter';
@@ -60,34 +59,42 @@ export function lamp(
   if (glow) pen.halo([x, y - size * 0.55, z], 0.75, glow, 0.6, phase);
 }
 
-/** The colors of a work in progress: the posts, the floor, and the cloth. */
+/** The colors of a work in progress: the frames, the planks, what is behind a hole, and the cloth. */
 export interface SiteColors {
   post: Color;
   floor: Color;
+  hole: Color;
   cloth: Color;
 }
 
-/** Posts and a floor in front of the wall of a draft. */
-export function scaffold(
-  pen: Pen,
-  face: Face,
-  { phase, hasCloth, left, right }: { phase: number; hasCloth: boolean; left: Beside; right: Beside },
-  colors: SiteColors,
-): void {
-  const out = 0.16;
-  const at = (r: number, u: number, more = 0) => onFace(face, r, u, out + more);
-  const [from, to] = [left === 'in' ? 0 : -0.06, right === 'in' ? 1 : 1.06];
-  for (const r of [0.08, 0.92]) pen.bar(at(r, -0.02), at(r, 1.06), 0.05, colors.post);
-  for (const u of [0.3, 0.86]) pen.bar(at(from, u, 0.03), at(to, u, 0.03), 0.04, mul(colors.post, 0.9));
-  pen.bar(at(0.08, 0.3, 0.05), at(0.92, 0.86, 0.05), 0.035, mul(colors.post, 0.8));
-  slab(pen, face, { across: [0.04, 0.96], up: [0.24, 0.27], out: [0, out + 0.02], color: colors.floor, sides: 'tb' });
-  if (!hasCloth) return;
+type SiteJob = Pick<WallJob<string, BaseLook>, 'pen' | 'face' | 'body' | 'order' | 'phase' | 'once'>;
+
+/**
+ * The wall of a draft: a hole for a window that is not there yet, or nothing. One wall has a cloth, and `more` is the
+ * part of the others that have one too.
+ */
+export function unfinished({ pen, face, body, order, phase, once }: SiteJob, colors: SiteColors, more = 0): void {
+  const roll = noise(body.seed, order, 64);
+  const hasCloth = once('cloth') || roll < more;
+  if (!hasCloth && roll > 0.8) return;
+  if (!hasCloth) {
+    const [left, right, low, high] = [0.27, 0.73, 0.24, 0.78];
+    const block = (across: readonly [number, number], up: readonly [number, number], out: number, color: Color) =>
+      slab(pen, face, { across, up, out: [WALL, out], color });
+    block([left, right], [low, high], WALL + 0.012, colors.hole);
+    for (const at of [left, right]) block([at - 0.03, at + 0.03], [low - 0.05, high + 0.05], 0.015, colors.post);
+    for (const at of [low, high]) block([left - 0.07, right + 0.07], [at - 0.03, at + 0.03], 0.02, colors.post);
+    return;
+  }
+  const out = 0.07;
+  const at = (right: number, up: number) => onFace(face, right, up, out);
+  pen.bar(at(0.06, 0.88), at(0.94, 0.88), 0.045, colors.post);
   const [count, part] = [3, 0.24];
   for (let index = 0; index < count; index++) {
-    const high = 0.84 - index * part;
+    const high = 0.87 - index * part;
     const [top, bottom] = [index / count, (index + 1) / count];
     pen.poly(
-      corners(0.14, high - part, 0.86, high).map(([r, u]) => at(r, u, 0.07)),
+      corners(0.12, high - part, 0.88, high).map(([r, u]) => at(r, u)),
       {
         color: colors.cloth,
         layer: LAYER.plaster,
@@ -102,46 +109,15 @@ export function scaffold(
   }
 }
 
-/** The posts and the planks on the top of a draft. */
-export function worksite(pen: Pen, tops: readonly Cell[], seed: number, { post, floor }: SiteColors): void {
+/** Some planks on the top of a draft. */
+export function worksite(pen: Pen, tops: readonly Cell[], seed: number, { floor }: SiteColors): void {
   for (const [x, y, z] of tops) {
-    for (const [a, b] of corners(0.06, 0.06, 0.94, 0.94))
-      pen.bar([x + a, y + 1, z + b], [x + a, y + 1.34, z + b], 0.045, post);
     if (noise(seed, x, y, z, 74) >= 0.5) continue;
     for (let index = 0; index < 3; index++) {
       const up = y + 1.04 + index * 0.05;
       const across = z + 0.3 + index * 0.1;
       pen.bar([x + 0.2, up, across], [x + 0.85, up, across + 0.04], 0.07, mul(floor, 1.05));
     }
-  }
-}
-
-/** The cells that hang stand on a frame of posts. */
-export function stilts(pen: Pen, cells: readonly Cell[], { used, hides }: Surroundings, color: Color): void {
-  for (const [x, y, z] of cells) {
-    if (y === 0 || used(x, y - 1, z)) continue;
-    let low = y;
-    while (low > 0 && !used(x, low - 1, z)) low--;
-    pen.box([x - 0.02, y - 0.1, z - 0.02], [x + 1.02, y, z + 1.02], mul(color, 0.8), LAYER.timber, 'tb');
-    // A frame that is in front of a mark is not there: the floor then hangs alone, as a balcony.
-    if (hides({ x0: x, z0: z, x1: x + 1, z1: z + 1, y: low }, y - low)) continue;
-    const posts = corners(x + 0.1, z + 0.1, x + 0.9, z + 0.9);
-    const sides = [
-      [0, -1],
-      [1, 0],
-      [0, 1],
-      [-1, 0],
-    ] as const;
-    posts.forEach(([a, b], index) => {
-      pen.bar([a, low, b], [a, y, b], 0.085, color);
-      const [c, d] = posts[(index + 1) % 4]!;
-      const [dx, dz] = sides[index]!;
-      if (used(x + dx, y - 1, z + dz)) return;
-      for (let up = low; up < y; up++) {
-        pen.bar([a, up + 0.5, b], [c, up + 0.5, d], 0.05, color);
-        pen.bar([a, up + 0.05, b], [c, up + 0.95, d], 0.035, mul(color, 0.85));
-      }
-    });
   }
 }
 

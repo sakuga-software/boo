@@ -7,7 +7,8 @@ import { beam, posts, sheet } from '../engine/facade';
 import type { BaseLook, Craft, TopJob, WallJob } from '../engine/house';
 import { MODE } from '../engine/mode';
 import { LAYER, mix, mul, Pen, WHITE, type P3 } from '../engine/pen';
-import { edges, lamp, scaffold, stilts, wheel, window, worksite, type SiteColors } from '../engine/props';
+import { gusset } from '../engine/brackets';
+import { edges, lamp, unfinished, wheel, window, worksite, type SiteColors } from '../engine/props';
 import { gable } from '../engine/roofs';
 import { normalOf, onFace, picture, slab, type SignLook } from '../engine/walls';
 import { AMBER, atlas, CYAN, HAZARD, PALE_STEEL, PINK, STEEL, TINT, type CyberPen, type Sprite } from './look';
@@ -63,7 +64,7 @@ const SIGNS: Record<'needs' | 'ready', SignLook> = {
   needs: { ...SIGN, frame: hex('#A3141E'), ink: hex('#D0121E'), light: [1, 0.25, 0.22] },
   ready: { ...SIGN, frame: hex('#1F6B45'), ink: hex('#0F7A3C'), light: [0.35, 1, 0.55] },
 };
-const SITE: SiteColors = { post: PALE_STEEL, floor: HAZARD, cloth: [0.8, 0.84, 0.92] };
+const SITE: SiteColors = { post: PALE_STEEL, floor: HAZARD, hole: mul(STEEL, 0.5), cloth: [0.8, 0.84, 0.92] };
 
 interface Look extends BaseLook {
   style: Style;
@@ -117,10 +118,12 @@ export const craft: Craft<Sprite, Look> = {
     tube(job, [0.865, 0.915], 0.115, look);
   },
   opening,
-  scaffold: ({ pen, face, phase, left, right, body, order }) =>
-    scaffold(pen, face, { phase, hasCloth: noise(body.seed, order, 64) < 0.3, left, right }, SITE),
+  site: (job) => unfinished(job, SITE),
   worksite: (pen, tops, seed) => worksite(pen, tops, seed, SITE),
-  stilts: (pen, cells, around) => stilts(pen, cells, around, mix(STEEL, PALE_STEEL, 0.35)),
+  bracket(pen, face, { neon, isLit }) {
+    for (const [from, to] of gusset(pen, face, { color: mix(STEEL, PALE_STEEL, 0.35), thick: 0.08 }))
+      neonBar(pen, from, to, 0.035, neon, isLit);
+  },
 };
 
 /** A line of neon across a wall. It is off for a piece where nobody is. */
