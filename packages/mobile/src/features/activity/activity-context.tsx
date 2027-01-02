@@ -3,12 +3,23 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import type { PullRequestReport } from '@sakuga-software/boo-core/report';
 import { usePullsContext } from '@/features/pulls/state/pulls-context';
 import { useRelayContext } from '@/features/relay/relay-context';
-import { eventsBetween, loadLog, unreadCount, withEvents, type ActivityLog } from './events';
+import { useRepoFilter } from '@/features/pulls/filter/filter-context';
+import { repoOfKey } from '@/features/pulls/filter/filter';
+import {
+  eventsBetween,
+  loadLog,
+  unreadCount,
+  withEvents,
+  withRead,
+  type ActivityEvent,
+  type ActivityLog,
+} from './events';
 
 interface Activity {
+  /** With the events of the repositories that show. */
   log: ActivityLog;
   unread: number;
-  /** Marks every event as read. */
+  /** Marks as read every event that shows. */
   readAll: () => void;
 }
 
@@ -34,6 +45,7 @@ const fileOf = (login: string) => new File(Paths.document, `activity-${encodeURI
 export function ActivityProvider({ children }: { children: ReactNode }) {
   const relay = useRelayContext();
   const { pulls } = usePullsContext();
+  const filter = useRepoFilter();
   const login = relay.state.status === 'signedIn' ? relay.state.connection.login : undefined;
   const [entry, setEntry] = useState<Entry>();
   const previous = useRef<{ login: string; reports: PullRequestReport[] }>(undefined);
@@ -79,12 +91,13 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
     }
   }, [current]);
 
-  const value: Activity = log
+  const shows = (event: ActivityEvent) => filter.shows(repoOfKey(event.key));
+  const shown = log && { ...log, events: log.events.filter(shows) };
+  const value: Activity = shown
     ? {
-        log,
-        unread: unreadCount(log),
-        readAll: () =>
-          update((now) => ({ ...now, log: { ...now.log, readAt: new Date().toISOString() }, changed: true })),
+        log: shown,
+        unread: unreadCount(shown),
+        readAll: () => update((now) => ({ ...now, log: withRead(now.log, shows, new Date()), changed: true })),
       }
     : EMPTY;
   return <ActivityContext.Provider value={value}>{children}</ActivityContext.Provider>;

@@ -4,10 +4,13 @@ import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { JobCells } from './job-cells';
 import { jobsOf, jobsTone, jobsWords, jobTime, jobView } from './jobs';
+import { ActionCard } from '../detail/action-card';
+import { namesOf, rerunnable, stillRuns } from '../state/actions';
+import { usePullActions } from '../state/use-pull-actions';
 import { usePullsContext } from '../state/pulls-context';
 import { useRelayContext } from '@/features/relay/relay-context';
 import { Icon } from '@/ui/icon';
-import { Card, divider, Label } from '@/ui/kit';
+import { BigButton, Card, divider, Label } from '@/ui/kit';
 import { useNow } from '@/ui/use-now';
 import { usePalette } from '@/ui/use-palette';
 
@@ -21,13 +24,17 @@ export function ChecksScreen() {
   const { owner, repo, number } = useLocalSearchParams<{ owner: string; repo: string; number: string }>();
   const [failedToOpen, setFailedToOpen] = useState<string>();
   const now = useNow();
-  if (relay.state.status !== 'signedIn') return <Redirect href="/" />;
-
   const report = pulls.state?.reports.find(
     (item) => item.repo === `${owner}/${repo}` && String(item.number) === number,
   );
+  const { powers, act, rerun, open: openTarget } = usePullActions(report, now, setFailedToOpen);
+  if (relay.state.status !== 'signedIn') return <Redirect href="/" />;
+
   const jobs = (report && jobsOf(report)) ?? [];
   const words = jobsWords(jobs);
+  const failed = report ? rerunnable(report) : [];
+  const can = powers.rerun === 'yes' || powers.rerun === 'unknown';
+  const again = report && failed.length > 0 && can && !rerun?.busy && !stillRuns(report);
   const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
   const open = (url: string) =>
     void Linking.openURL(url).then(
@@ -65,6 +72,18 @@ export function ChecksScreen() {
                 </Label>
               ) : null}
             </View>
+            {rerun ? <ActionCard progress={rerun} palette={palette} onGitHub={() => openTarget('checks')} /> : null}
+            {again ? (
+              <View style={styles.again}>
+                <BigButton
+                  label={`Re-run ${namesOf(failed.map(({ name }) => name))}`}
+                  icon="retry"
+                  onPress={() => void act({ kind: 'rerun' })}
+                  bg={palette.accent}
+                  fg={palette.onAccent}
+                />
+              </View>
+            ) : null}
             <Card palette={palette}>
               {jobs.map((job, index) => {
                 const { icon, tone, word } = jobView(job.state);
@@ -123,6 +142,7 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.6 },
   content: { paddingHorizontal: 16, paddingTop: 6, gap: 16 },
   summary: { gap: 10 },
+  again: { flexDirection: 'row' },
   job: {
     minHeight: 52,
     flexDirection: 'row',

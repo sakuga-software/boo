@@ -1,4 +1,5 @@
 import type { RelayConnection } from '@sakuga-software/boo-core/relay';
+import type { PullRequestReport } from '@sakuga-software/boo-core/report';
 
 export type MergeMethod = 'squash' | 'merge' | 'rebase';
 
@@ -69,7 +70,7 @@ export async function mergePull(
   if (response.status === 403 && body.code === 'no-write') return { status: 'no-write', message };
   if (response.status === 409) return { status: 'refused', message };
   // A relay older than the merge has no route for it.
-  if (response.status === 404 && message === 'not found')
+  if (response.status === 404 && /^(no route|not found)/i.test(message))
     return { status: 'no-write', message: 'This relay cannot merge: update it.' };
   return { status: 'failed', message };
 }
@@ -90,4 +91,20 @@ export function canMergeIn(
 ): boolean | undefined {
   const found = installations?.find(({ account }) => account.toLowerCase() === owner.toLowerCase());
   return found?.canMerge;
+}
+
+/**
+ * What holds the button of the merge sheet, in words. `seen` is the head that the person saw: a newer one needs
+ * a new look. Undefined: nothing holds it.
+ */
+export function mergeHold(
+  report: Pick<PullRequestReport, 'state' | 'headSha'>,
+  seen: string | null | undefined,
+): { title: string; detail: string } | undefined {
+  if (report.state === 'merged') return { title: 'Already merged', detail: 'Nothing is left to do here.' };
+  if (report.state === 'closed') return { title: 'This pull request is closed', detail: 'GitHub can open it again.' };
+  if (seen && report.headSha !== seen)
+    return { title: 'A new commit came', detail: 'Close this sheet, and read the change before you merge.' };
+  if (report.state !== 'ready to merge') return { title: 'Not ready to merge', detail: `It is now: ${report.state}.` };
+  return undefined;
 }

@@ -1,9 +1,12 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import { withAbortReason } from '@/features/relay/connection';
 import { useRelayContext } from '@/features/relay/relay-context';
+import { useActions } from './use-actions';
 import { usePulls } from './use-pulls';
 
-const PullsContext = createContext<ReturnType<typeof usePulls> | undefined>(undefined);
+const PullsContext = createContext<
+  (ReturnType<typeof usePulls> & { actions: ReturnType<typeof useActions> }) | undefined
+>(undefined);
 
 const relayFetch = withAbortReason(fetch);
 
@@ -14,7 +17,8 @@ export function PullsProvider({ children }: { children: ReactNode }) {
   // A 401 of the list checks the session with the path of the sign-in: a session that the relay no
   // longer knows signs out there, and the phone forgets it.
   const pulls = usePulls(connection, relayFetch, (expired) => void relay.checkAgain(expired));
-  return <PullsContext.Provider value={pulls}>{children}</PullsContext.Provider>;
+  const actions = useActions(connection, relayFetch, pulls.reread, (expired) => void relay.checkAgain(expired));
+  return <PullsContext.Provider value={{ ...pulls, actions }}>{children}</PullsContext.Provider>;
 }
 
 /** The list of `PullsProvider`. */

@@ -2,12 +2,15 @@ import { agentName } from '@sakuga-software/boo-core/agents';
 import type { PullRequestReport } from '@sakuga-software/boo-core/report';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useState, type ReactNode } from 'react';
-import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { blockersOf, mainAction, targetUrl, type Blocker, type Target } from './blockers';
+import { ActionCard } from './action-card';
+import { blockersOf, mainAction, type Blocker, type MainAction, type Target } from './blockers';
 import { detailSections } from './detail';
 import { JobCells } from '../jobs/job-cells';
 import { jobsOf, jobsTone, jobsWords, type ReportJob } from '../jobs/jobs';
+import { askLine, askStateOf, type PullAction } from '../state/actions';
+import { usePullActions } from '../state/use-pull-actions';
 import { usePullsContext } from '../state/pulls-context';
 import { failedChecks, headTime, reviewerGlyph, reviewerWords, shortName, stateGlyph } from '../list/triage';
 import { attentionLines } from '../read/reading';
@@ -109,7 +112,20 @@ function AgentCard({ report, palette }: { report: PullRequestReport; palette: Pa
   );
 }
 
-function Reviewers({ report, palette, now }: { report: PullRequestReport; palette: Palette; now: Date }) {
+function Reviewers({
+  report,
+  palette,
+  now,
+  askOf,
+  onAsk,
+}: {
+  report: PullRequestReport;
+  palette: Palette;
+  now: Date;
+  askOf: (report: PullRequestReport, reviewer: string) => PullAction | undefined;
+  /** Undefined: the relay cannot ask a reviewer. */
+  onAsk?: (reviewer: string) => void;
+}) {
   const { reviewers } = report;
   if (reviewers.length === 0) return null;
   const onHead = reviewers.filter((reviewer) => reviewer.onHead).length;
@@ -130,6 +146,8 @@ function Reviewers({ report, palette, now }: { report: PullRequestReport; palett
           if (reviewer.mark === 'stale') words = 'older commit only';
           if (reviewer.mark === 'quota' && back && /coderabbit/i.test(reviewer.login))
             words = `out of quota · back ${formatTime(back)}`;
+          const line = askLine(reviewer, askOf(report, reviewer.login), now);
+          const ask = onAsk && askStateOf(reviewer)?.can && !line?.busy ? onAsk : undefined;
           const score = reviewer.score;
           const scoreColor = score && score.score / score.total >= 0.8 ? palette.tones.green : palette.tones.yellow;
           return (
@@ -139,11 +157,21 @@ function Reviewers({ report, palette, now }: { report: PullRequestReport; palett
                 <Label weight={600} size={14} color={palette.text}>
                   {avatar.name}
                 </Label>
-                <Label size={13} color={color}>
-                  {words}
+                <Label size={13} color={line ? palette.tones[line.tone] : color} lines={3}>
+                  {line?.words ?? words}
                 </Label>
               </View>
-              {score ? (
+              {ask ? (
+                <Pill
+                  label="Ask again"
+                  icon="retry"
+                  accessibilityLabel={`Ask ${avatar.name} for a new review`}
+                  onPress={() => ask(reviewer.login)}
+                  bg={tint(palette.accent, palette.scheme === 'dark' ? 0.16 : 0.1)}
+                  fg={palette.accentText}
+                />
+              ) : null}
+              {score && !ask ? (
                 <View style={styles.inline} accessibilityLabel={`Score ${score.score} out of ${score.total}`}>
                   <Pips palette={palette} score={score.score} total={score.total} color={scoreColor} />
                   <Label weight={700} size={13} color={scoreColor}>
@@ -151,9 +179,11 @@ function Reviewers({ report, palette, now }: { report: PullRequestReport; palett
                   </Label>
                 </View>
               ) : null}
-              <Label size={12} color={palette.muted} style={styles.ago}>
-                {reviewer.at ? shortAgo(now, new Date(reviewer.at)) : ''}
-              </Label>
+              {ask ? null : (
+                <Label size={12} color={palette.muted} style={styles.ago}>
+                  {reviewer.at ? shortAgo(now, new Date(reviewer.at)) : ''}
+                </Label>
+              )}
             </View>
           );
         })}
@@ -264,17 +294,19 @@ export function PullScreen() {
   const { owner, repo, number } = useLocalSearchParams<{ owner: string; repo: string; number: string }>();
   const [failedToOpen, setFailedToOpen] = useState<string>();
   const now = useNow();
-  if (relay.state.status !== 'signedIn') return <Redirect href="/" />;
-
   const reports = pulls.state?.reports ?? [];
   const report = reports.find((item) => item.repo === `${owner}/${repo}` && String(item.number) === number);
+  const { powers, open, act, askOf, rerun } = usePullActions(report, now, setFailedToOpen);
+  if (relay.state.status !== 'signedIn') return <Redirect href="/" />;
+
   const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
-  const openUrl = (url: string) =>
-    void Linking.openURL(url).then(
-      () => setFailedToOpen(undefined),
-      () => setFailedToOpen(url),
-    );
-  const open = (target: Target) => report && openUrl(targetUrl(report, target));
+  const isBusy = (target: Target) =>
+    (typeof target === 'object' && target.kind === 'rerun' && rerun?.busy === true) ||
+    (typeof target === 'object' && target.kind === 'ask' && asking(target.reviewer));
+  const asking = (login: string) => {
+    const reviewer = report?.reviewers.find((item) => item.login === login);
+    return Boolean(report && reviewer && askLine(reviewer, askOf(report, login), now)?.busy);
+  };
 
   let body: ReactNode;
   let bar: ReactNode = null;
@@ -288,14 +320,14 @@ export function PullScreen() {
     const at = new Date(pulls.state.at);
     const glyph = stateGlyph(report);
     const tone = palette.tones[glyph.tone];
-    const blockers = blockersOf(report, reports);
+    const blockers = blockersOf(report, reports, powers);
     const head = headTime(report, at);
     const changes = report.changes ?? null;
     const left = report.state === 'merged' || report.state === 'closed';
     const notes = detailSections(report, reports, at, now).filter(
       ({ label }) => label === 'notes' || label === 'merged',
     );
-    const main = mainAction(blockers);
+    const main = mainAction(report, blockers, powers);
     const jobs = jobsOf(report);
     let checks: ReactNode = null;
     if (!jobs) checks = <Checks report={report} palette={palette} onOpen={() => open('checks')} />;
@@ -303,6 +335,7 @@ export function PullScreen() {
       const showJobs = () => router.push({ pathname: '/checks/[owner]/[repo]/[number]', params: routeOf(report) });
       checks = <Jobs jobs={jobs} palette={palette} onOpen={showJobs} />;
     }
+    const read = () => router.push({ pathname: '/read/[owner]/[repo]/[number]', params: routeOf(report) });
     body = (
       <>
         <View style={styles.head}>
@@ -362,7 +395,7 @@ export function PullScreen() {
               accessibilityRole="button"
               accessibilityLabel="Read the change"
               accessibilityHint="Shows the recordings, the description and the files"
-              onPress={() => router.push({ pathname: '/read/[owner]/[repo]/[number]', params: routeOf(report) })}
+              onPress={read}
               style={({ pressed }) => [styles.jobs, pressed && styles.pressed]}
             >
               <Well palette={palette} icon="eye" color={palette.accent} size={36} iconSize={20} />
@@ -378,6 +411,7 @@ export function PullScreen() {
             </Pressable>
           </Card>
         )}
+        {rerun && !left ? <ActionCard progress={rerun} palette={palette} onGitHub={() => open('checks')} /> : null}
         {blockers.length > 0 ? (
           <Section
             palette={palette}
@@ -392,19 +426,21 @@ export function PullScreen() {
                   <View key={`${index}:${blocker.what}`} style={[styles.blocker, divider(palette, index)]}>
                     <Well palette={palette} icon={blocker.icon} color={color} />
                     <View style={[styles.grow, styles.blockerText]}>
-                      <Label weight={600} size={14} color={palette.text}>
+                      <Label weight={600} size={14} color={palette.text} lines={2}>
                         {blocker.what}
                       </Label>
-                      <Label size={13} color={palette.muted}>
+                      <Label size={13} color={palette.muted} lines={3}>
                         {blocker.why}
                       </Label>
                     </View>
-                    {blocker.action ? (
+                    {blocker.action && !isBusy(blocker.action.target) ? (
                       <Pill
                         label={blocker.action.label}
                         icon={blocker.action.icon}
-                        accessibilityLabel={`${blocker.action.label}: ${blocker.what}, on GitHub`}
-                        onPress={() => open(blocker.action!.target)}
+                        accessibilityLabel={`${blocker.action.label}: ${blocker.what}${
+                          typeof blocker.action.target === 'string' ? ', on GitHub' : ''
+                        }`}
+                        onPress={() => void act(blocker.action!.target)}
                         bg={tint(palette.accent, palette.scheme === 'dark' ? 0.16 : 0.1)}
                         fg={palette.accentText}
                       />
@@ -416,7 +452,17 @@ export function PullScreen() {
           </Section>
         ) : null}
         <AgentCard report={report} palette={palette} />
-        {left || report.error ? null : <Reviewers report={report} palette={palette} now={now} />}
+        {left || report.error ? null : (
+          <Reviewers
+            report={report}
+            palette={palette}
+            now={now}
+            askOf={askOf}
+            {...(powers.ask !== 'permission' && {
+              onAsk: (reviewer: string) => void act({ kind: 'ask', reviewer }),
+            })}
+          />
+        )}
         {left || report.error ? null : checks}
         {notes.length > 0 ? (
           <Section palette={palette} title="Notes">
@@ -441,42 +487,15 @@ export function PullScreen() {
     const merge = () =>
       router.push({
         pathname: '/merge/[owner]/[repo]/[number]',
-        params: { owner: owner!, repo: repo!, number: number! },
+        // The merge is for the commit that these details show.
+        params: { owner: owner!, repo: repo!, number: number!, ...(report.headSha && { sha: report.headSha }) },
       });
-    let buttons: ReactNode;
-    if (left)
-      buttons = (
-        <BigButton
-          label="View on GitHub"
-          icon="external"
-          onPress={() => open('pull')}
-          bg={palette.accent}
-          fg={palette.onAccent}
-        />
-      );
-    else if (report.state === 'ready to merge')
-      buttons = <BigButton label="Merge" onPress={merge} bg={palette.accent} fg={palette.onAccent} size={16} />;
-    else
-      buttons = (
-        <>
-          <BigButton
-            label="Merge blocked"
-            icon="lock"
-            onPress={() => {}}
-            disabled
-            bg={palette.disabledBg}
-            fg={palette.disabledFg}
-            weight={600}
-          />
-          <BigButton
-            label={main?.label ?? 'Open on GitHub'}
-            icon={main?.icon ?? 'external'}
-            onPress={() => open(main?.target ?? 'pull')}
-            bg={palette.accent}
-            fg={palette.onAccent}
-          />
-        </>
-      );
+    const go = (next: MainAction['do']) => {
+      if (next === 'merge') merge();
+      else if (next === 'read') read();
+      else void act(next);
+    };
+    const busy = main.do !== 'merge' && main.do !== 'read' && isBusy(main.do);
     bar = (
       <View
         style={[
@@ -484,7 +503,15 @@ export function PullScreen() {
           { paddingBottom: Math.max(insets.bottom, 12), backgroundColor: palette.bar, borderTopColor: palette.barLine },
         ]}
       >
-        {buttons}
+        <BigButton
+          label={busy ? 'In progress' : main.label}
+          icon={busy ? 'reviewing' : main.icon}
+          onPress={() => go(main.do)}
+          disabled={busy}
+          bg={busy ? palette.disabledBg : palette.accent}
+          fg={busy ? palette.disabledFg : palette.onAccent}
+          size={16}
+        />
       </View>
     );
   }

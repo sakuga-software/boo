@@ -148,7 +148,8 @@ The first tab shows all the pull requests as one block (`src/features/block`), a
   and a tap turns the block to them. 5 seconds after a turn, the block goes back to this face.
 - **A tap opens the pull request in a sheet** (`features/pulls/detail`), and the camera goes to its piece over the sheet: the
   others are darker. A tap on another piece changes the sheet, and a tap beside the block closes it. The route gives the piece
-  (`opened-at.ts`), so a notification and a link do the same. Two fingers make the block larger, and move it up or down.
+  (`opened-at.ts`), so a notification and a link do the same. Two fingers make the block larger around
+  their place, and take it with them. A tap beside the block shows all of it again. A turn goes on a little after the finger.
 - **The block moves little.** An older piece does not move when a new one comes. When a pull request leaves, the
   pieces above it fall. If the tower is too slim or too flat, or if its sides have holes, all the pieces grow again.
 - **The files** (`src/features/block`). `world` has the block with no drawing: `shape.ts` the sizes and the types, `city.ts` the plan (houses side by side, each with its height and its own rhythm of walls),
@@ -166,6 +167,19 @@ The first tab shows all the pull requests as one block (`src/features/block`), a
   (`shapes.ts`), for 5 ms in a frame, and writes only its own part of the buffers (`pool.ts`). A phone that is too slow for a
   motion gets fewer pixels (`pace.ts`). A world takes more than 100 MB in the graphics chip, so it leaves the chip when
   another style takes its place.
+
+## Filter by repository
+
+The button beside the bell opens the repositories (`features/pulls/filter`). The block, the list and the activity show the
+same choice, which the phone keeps in a file for each login. There is no button with only one repository.
+
+- **In the block, no piece changes its place.** The pieces of the other repositories are almost clear, as the hidden drafts.
+  One that waits for the person does not stick out, so the block does not turn to it.
+- **Nothing urgent goes away in silence.** Beside the name of the filter, a red count says how many pull requests need the
+  person in the other repositories.
+- The notifications, the links and the day do not read the filter. A link to a hidden pull request opens it, and its piece
+  shows as long as it is open. **Mark all read** keeps the events of the hidden repositories unread.
+- A chosen repository stays in the choice after its last pull request. Two repositories with the same name show their owner.
 
 ## Read a pull request
 
@@ -192,6 +206,20 @@ of the relay (`src/features/pulls/read/reading.ts`):
 
 **Merge** on this screen sends the commit that the person read: if a push came after, GitHub refuses the merge. A
 relay older than `GET /pull` gives a message and the link to GitHub.
+
+## Act on a pull request
+
+The details and the list of the checks start two actions of the relay (`src/features/pulls/state/actions.ts`):
+
+- **Re-run** runs the failed jobs of GitHub Actions again (`POST /rerun`). GitHub accepts it only after the
+  workflow ends: until then, the app says so. A card shows the progress, from the jobs of the list, then the result.
+- **Ask again** asks a reviewer that read an older commit for a new pass (`POST /ask`). Its row shows the wait and
+  the answer of the bot. The relay says who it can ask.
+
+If the relay is too old, or if its GitHub App does not have the permission, the app says it and opens GitHub.
+
+The details have one main button, for the next thing that the person can do (`mainAction`): merge, run the jobs
+again, ask a reviewer, open GitHub, or read the change while the pull request waits for others.
 
 ## Put the dev client on a phone
 
