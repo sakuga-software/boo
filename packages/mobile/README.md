@@ -161,7 +161,8 @@ The first tab shows all the pull requests as one block (`src/features/block`), a
   at rest, a frame starts from this picture and draws only the wind, the water and the lights (`painter.ts`). The sky is a smaller
   picture, which changes one frame in two. A piece grows again only if an answer that it got about its neighbors changes
   (`shapes.ts`), for 5 ms in a frame, and writes only its own part of the buffers (`pool.ts`). A phone that is too slow for a
-  motion gets fewer pixels (`pace.ts`).
+  motion gets fewer pixels (`pace.ts`). A world takes more than 100 MB in the graphics chip, so it leaves the chip when
+  another style takes its place.
 
 ## Read a pull request
 

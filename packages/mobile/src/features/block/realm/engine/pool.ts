@@ -146,4 +146,11 @@ export class Pool {
     }
     flush();
   }
+
+  dispose(): void {
+    const { gl } = this;
+    gl.deleteVertexArray(this.array);
+    gl.deleteBuffer(this.vertexBuffer);
+    gl.deleteBuffer(this.indexBuffer);
+  }
 }

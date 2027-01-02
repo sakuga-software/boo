@@ -207,5 +207,6 @@ export function createRealmStage(gl: WebGL2RenderingContext, realm: Realm) {
       if (isWaiting) return 'shapes';
       return sparks.length > 0 ? 'effect' : undefined;
     },
+    dispose: () => painter.dispose(),
   };
 }

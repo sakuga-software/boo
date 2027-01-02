@@ -80,6 +80,12 @@ const TAP = 7;
 /** A painted world always moves: the wind, the water, the lamps. While no piece moves, it draws 30 frames in a second. */
 const REST_MS = 1_000 / 30;
 
+/** A painted world in the graphics chip. */
+interface RealmInChip {
+  skin: Skin;
+  stage: ReturnType<typeof createRealmStage>;
+}
+
 interface Engine {
   world?: World;
   frame?: number;
@@ -116,7 +122,7 @@ interface Engine {
     gl: ExpoWebGLRenderingContext;
     renderer: Renderer;
     stage: ReturnType<typeof createStage>;
-    realm?: { skin: Skin; stage: ReturnType<typeof createRealmStage> };
+    realm?: RealmInChip;
   };
   /** The block has the list of now, not the one that the person left. */
   synced: boolean;
@@ -352,32 +358,47 @@ export function BlockView({
     const state = engine.current;
     state.skin = skin;
     if (!hasChip) return;
-    const isWanted = () => state.skin === skin && state.chip !== undefined && state.isOpen;
+    let isCurrent = true;
+    const isWanted = () => isCurrent && state.chip !== undefined && state.isOpen;
     const show = () => {
+      if (skin === 'plain') setRealm(undefined);
       state.painted = skin;
       if (state.world) dressWorld(state.world, skin === 'plain' ? 'none' : 'garden');
       setPainted(skin);
       run();
     };
+    /** A world takes more than 100 MB in the graphics chip: the older one must leave. */
+    const setRealm = (next: RealmInChip | undefined) => {
+      const { chip } = state;
+      if (!chip) return;
+      chip.realm?.stage.dispose();
+      if (next) chip.realm = next;
+      else delete chip.realm;
+    };
     const load = async () => {
       const realm = realmOf(skin);
-      if (realm && skin !== 'plain') {
+      if (realm && skin !== 'plain' && state.chip?.realm?.skin !== skin) {
         const pictures = await loadRealm(skin);
         if (!isWanted()) return;
-        const chip = state.chip!;
-        if (chip.realm?.skin !== skin) {
-          chip.realm = { skin, stage: createRealmStage(chip.gl, realm) };
-          chip.realm.stage.setPictures(pictures);
+        const stage = createRealmStage(state.chip!.gl, realm);
+        try {
+          stage.setPictures(pictures);
+          // The shapes take longer than a frame. The block keeps its look, and it moves, until they are ready.
+          while (isWanted() && state.world && !stage.prepare(state.world, seasonOf(state.now)))
+            await new Promise((next) => requestAnimationFrame(next));
+          if (isWanted()) setRealm({ skin, stage });
+        } finally {
+          // After the view closes, its graphics context and all that is in it are gone.
+          if (state.isOpen && state.chip?.realm?.stage !== stage) stage.dispose();
         }
-        // The shapes take longer than a frame. The block keeps its look, and it moves, until they are ready.
-        const { stage } = chip.realm;
-        while (isWanted() && state.world && !stage.prepare(state.world, seasonOf(state.now)))
-          await new Promise((next) => requestAnimationFrame(next));
       }
       if (isWanted()) show();
     };
     // Without its picture, the block keeps the look that it has.
     load().catch(() => {});
+    return () => {
+      isCurrent = false;
+    };
   }, [skin, hasChip, run]);
 
   const openChip = (gl: ExpoWebGLRenderingContext) => {
