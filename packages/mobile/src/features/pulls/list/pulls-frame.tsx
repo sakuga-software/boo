@@ -12,6 +12,8 @@ import { PALETTES } from '@/ui/theme';
 import { formatTime } from '@/ui/time';
 import { useNow } from '@/ui/use-now';
 import { usePalette } from '@/ui/use-palette';
+import { useRepoFilter } from '../filter/filter-context';
+import { FilterButton, FilterPill } from '../filter/filter-control';
 import { listView, liveBadge, type ListView } from './list';
 import { useMergeToast } from '../merge/merge-toast';
 import { usePullsContext } from '../state/pulls-context';
@@ -42,6 +44,7 @@ export function PullsFrame({
   const toast = useMergeToast();
   const now = useNow();
   const quiet = useQuiet();
+  const isFiltered = useRepoFilter().choice.length > 0;
   const view = listView(pulls);
   const signedIn = relay.state.status === 'signedIn' ? relay.state : undefined;
   const offline = 'stale' in view && view.stale !== undefined;
@@ -60,9 +63,13 @@ export function PullsFrame({
   const header = (
     <View style={[styles.header, { paddingTop: insets.top + 6 }]}>
       <Ghost palette={palette} size={22} />
-      <Label weight={700} size={22} color={palette.text} style={styles.brand}>
-        boo
-      </Label>
+      {isFiltered ? (
+        <FilterPill palette={palette} />
+      ) : (
+        <Label weight={700} size={22} color={palette.text} style={styles.brand}>
+          boo
+        </Label>
+      )}
       <View style={styles.grow} />
       {liveText ? (
         <View
@@ -80,6 +87,7 @@ export function PullsFrame({
           </Label>
         </View>
       ) : null}
+      <FilterButton palette={palette} />
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={quiet.until ? `Snoozed until ${untilWords(quiet.until, now)}` : 'Snooze notifications'}

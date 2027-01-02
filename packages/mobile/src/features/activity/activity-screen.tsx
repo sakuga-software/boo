@@ -5,6 +5,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useActivity } from './activity-context';
 import { dateOf, todaySummary } from '@/features/day/day';
 import { useDay } from '@/features/day/use-day';
+import { useRepoFilter } from '@/features/pulls/filter/filter-context';
+import { FilterButton, FilterPill } from '@/features/pulls/filter/filter-control';
 import { listView } from '@/features/pulls/list/list';
 import { usePullsContext } from '@/features/pulls/state/pulls-context';
 import { groupByDay, isUnread, type ActivityEvent } from './events';
@@ -87,6 +89,8 @@ function EventRow({
 /** BOO-35: the day at the top of the activity. A tap opens the day screen. */
 function TodayCard({ palette, now, onPress }: { palette: Palette; now: Date; onPress: () => void }) {
   const { pulls } = usePullsContext();
+  // The day has the work of every repository, as its screen.
+  const isFiltered = useRepoFilter().choice.length > 0;
   const view = listView(pulls);
   // The day is read again when the list changes, and every 5 minutes for the merges outside the list.
   const day = useDay(dateOf(now), `${'at' in view ? view.at.getTime() : ''} ${Math.floor(now.getTime() / 300_000)}`);
@@ -114,7 +118,7 @@ function TodayCard({ palette, now, onPress }: { palette: Palette; now: Date; onP
     >
       <View style={styles.todayHead}>
         <Label weight={700} size={15} color={palette.text} style={styles.grow}>
-          Today
+          {isFiltered ? 'Today · every repository' : 'Today'}
         </Label>
         <Icon name="chevronRight" size={14} color={palette.muted} />
       </View>
@@ -148,9 +152,14 @@ export function ActivityScreen() {
   return (
     <View style={[styles.screen, { backgroundColor: palette.background }]}>
       <View style={[styles.header, { paddingTop: insets.top + 6 }]}>
-        <Label weight={700} size={22} color={palette.text} style={styles.title}>
-          Activity
-        </Label>
+        <View style={styles.top}>
+          <Label weight={700} size={22} color={palette.text} style={styles.title}>
+            Activity
+          </Label>
+          <View style={styles.grow} />
+          <FilterPill palette={palette} />
+          <FilterButton palette={palette} />
+        </View>
         <View style={styles.controls}>
           <View style={styles.grow}>
             <Segmented
@@ -217,6 +226,7 @@ export function ActivityScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   header: { paddingHorizontal: 16, paddingBottom: 10, gap: 8 },
+  top: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   title: { minHeight: 44, lineHeight: 44, letterSpacing: -0.44 },
   controls: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   readAll: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
